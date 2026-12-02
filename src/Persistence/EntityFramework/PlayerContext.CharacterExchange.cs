@@ -156,10 +156,40 @@ internal partial class PlayerContext : IPrestigeCharacterContext, IRetainedReset
 
     private void EnsurePrestigeStagingDatabase()
     {
-        var name = this.Context.Database.GetDbConnection().Database;
-        if (!new[] { "aether_prestige_staging_", "aether_prestige_test_", "aether_gr_test_", "aether_playable_ascension_" }.Any(prefix => name.StartsWith(prefix, StringComparison.Ordinal)))
-        { throw new InvalidOperationException("Prestige candidate refuses non-isolated database."); }
+        var connection = this.Context.Database.GetDbConnection();
+        var name = connection.Database;
+        if (new[] { "aether_prestige_staging_", "aether_prestige_test_", "aether_gr_test_", "aether_playable_ascension_" }.Any(prefix => name.StartsWith(prefix, StringComparison.Ordinal)))
+        {
+            return;
+        }
+
+        if (name.StartsWith("unified_shop_lab_native_runtime_", StringComparison.Ordinal)
+            && connection is Npgsql.NpgsqlConnection postgres
+            && IsUnifiedPrestigeLabDatabase(
+                name,
+                postgres.Host,
+                Environment.GetEnvironmentVariable("AETHER_LOCAL_STAGING"),
+                Environment.GetEnvironmentVariable("AETHER_NATIVE_RUNTIME_LAB_DATABASE")))
+        {
+            return;
+        }
+
+        throw new InvalidOperationException("Prestige candidate refuses non-isolated database.");
     }
+
+    /// <summary>
+    /// Checks the explicit loopback-only database binding shared with Unified Shop.
+    /// </summary>
+    /// <param name="database">Database requested by the persistence context.</param>
+    /// <param name="host">PostgreSQL host from the native connection.</param>
+    /// <param name="staging">Local staging opt-in.</param>
+    /// <param name="configuredDatabase">Exact database name opted in for the unified host.</param>
+    /// <returns>Whether the requested database satisfies the unified laboratory binding.</returns>
+    internal static bool IsUnifiedPrestigeLabDatabase(string database, string? host, string? staging, string? configuredDatabase)
+        => staging == "true"
+           && host is "127.0.0.1" or "::1"
+           && database.StartsWith("unified_shop_lab_native_runtime_", StringComparison.Ordinal)
+           && string.Equals(database, configuredDatabase, StringComparison.Ordinal);
 
     private static void Add(DbCommand command, string name, object value)
     {
