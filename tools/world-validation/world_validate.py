@@ -50,6 +50,15 @@ def rectangle_valid(rectangle):
     return all(isinstance(rectangle.get(key), int) and not isinstance(rectangle[key], bool) for key in ("X1", "X2", "Y1", "Y2")) and 0 <= rectangle["X1"] <= rectangle["X2"] <= 255 and 0 <= rectangle["Y1"] <= rectangle["Y2"] <= 255
 
 
+def has_walkable_cell(grid, rectangle):
+    """Match GameMapTerrain's base walkability flags (plain ground or safe zone)."""
+    return any(
+        grid[y * 256 + x] in (0, 1)
+        for y in range(rectangle["Y1"], rectangle["Y2"] + 1)
+        for x in range(rectangle["X1"], rectangle["X2"] + 1)
+    )
+
+
 def merchant_errors(items, definitions, columns=8, rows=15):
     """Check every occupied cell, including distinct slots whose rectangles overlap."""
     occupied = {}
@@ -130,7 +139,7 @@ def validate(snapshot, client_root=None):
         if grid is None:
             record("respawn_gate", identity, ["Terrain unavailable or invalid"], "NOT TESTED")
             continue
-        walkable = any(grid[y * 256 + x] in (0, 1) for y in range(gate["Y1"], gate["Y2"] + 1) for x in range(gate["X1"], gate["X2"] + 1))
+        walkable = has_walkable_cell(grid, gate)
         record("respawn_gate", identity, [] if walkable else ["No walkable cell"])
     exits = {gate["Id"]: gate for gate in snapshot.get("ExitGate", [])}
     if "EnterGate" not in snapshot:
@@ -145,6 +154,15 @@ def validate(snapshot, client_root=None):
         elif not rectangle_valid(target) or target.get("MapId") not in maps:
             errors.append("Invalid target bounds or map reference")
         record("portal_reference", gate.get("Id"), errors)
+        if errors:
+            continue
+        target_grid = grids.get(target["MapId"])
+        if target_grid is None:
+            record("portal_base_landing", gate.get("Id"), ["Terrain unavailable or invalid"], "NOT TESTED")
+        elif has_walkable_cell(target_grid, target):
+            record("portal_base_landing", gate.get("Id"), [])
+        else:
+            record("portal_base_landing", gate.get("Id"), ["No walkable cell on base terrain; verify runtime or terrain variant"], "PARTIAL")
     for spawn in snapshot.get("MonsterSpawnArea", []):
         errors = []
         if not rectangle_valid(spawn):
