@@ -10,7 +10,7 @@ using MUnique.OpenMU.GameLogic.Views.Character;
 using MUnique.OpenMU.Persistence;
 
 /// <summary>
-/// Exchanges the configured realm reset threshold for 100 APP with no extra stat points.
+/// Exchanges the configured realm reset threshold for 100 APP, retaining earned points without a bonus.
 /// </summary>
 public class GrandResetCharacterAction
 {
@@ -73,6 +73,7 @@ public class GrandResetCharacterAction
             .Select(s => s.Attribute!).Concat(new[] { Stats.Level, Stats.Resets }).Distinct().ToDictionary(a => a, a => attributes[a]);
         var oldExperience = character.Experience;
         var oldPoints = character.LevelUpPoints;
+        var retainedPoints = RetainedResetPointCalculator.Calculate(character);
         var resetsBefore = checked((int)attributes[Stats.Resets]);
         string receipt;
         try
@@ -86,7 +87,7 @@ public class GrandResetCharacterAction
             attributes[Stats.Resets] = 0;
             // Prestige counters live in NUMERIC, never in the legacy float attribute.
             character.Experience = 0;
-            character.LevelUpPoints = 0;
+            character.LevelUpPoints = retainedPoints;
             receipt = await ((IPrestigeCharacterContext)this._player.PersistenceContext).ExecutePrestigeExchangeAsync(
                 character, configuration.PrestigeRealm, Guid.NewGuid().ToString(), resetsBefore).ConfigureAwait(false);
         }

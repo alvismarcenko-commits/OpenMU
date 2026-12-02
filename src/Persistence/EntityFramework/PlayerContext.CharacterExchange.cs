@@ -11,11 +11,32 @@ using Microsoft.EntityFrameworkCore;
 using MUnique.OpenMU.Persistence.EntityFramework.Model;
 
 /// <summary>
-/// Transaction boundary for character exchanges. No schema changes are required.
+/// Transaction boundary for character exchanges and their retained earned-point pool.
 /// </summary>
-internal partial class PlayerContext : IPrestigeCharacterContext
+internal partial class PlayerContext : IPrestigeCharacterContext, IRetainedResetPointsContext
 {
     private bool _exchangeContextInvalid;
+
+    /// <inheritdoc />
+    public async ValueTask<int> ReadRetainedResetPointsAsync(DataModel.Entities.Character character, string realm, CancellationToken cancellationToken = default)
+    {
+        this.EnsurePrestigeStagingDatabase();
+        using var contextLock = await this.LockAsync(cancellationToken).ConfigureAwait(false);
+        this.EnsureExchangeContextValid();
+        await this.Context.Database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await using var command = this.Context.Database.GetDbConnection().CreateCommand();
+            command.CommandText = "SELECT retained_stat_points FROM aether_prestige.characters WHERE realm=@realm AND character_id=@character AND migration_state='approved'";
+            Add(command, "realm", realm);
+            Add(command, "character", ((Character)character).Id);
+            return Convert.ToInt32(await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) ?? 0);
+        }
+        finally
+        {
+            await this.Context.Database.CloseConnectionAsync().ConfigureAwait(false);
+        }
+    }
 
     /// <inheritdoc />
     public async ValueTask<(string GrandResets, string Balance)?> ReadPrestigeAsync(DataModel.Entities.Character character, string realm, CancellationToken cancellationToken = default)
@@ -66,6 +87,12 @@ internal partial class PlayerContext : IPrestigeCharacterContext
             Add(command, "hash", $"native:{realm}:{((Character)character).Id}:{operationId}:{resetsBefore}");
             result = (string)(await command.ExecuteScalarAsync(token).ConfigureAwait(false)
                 ?? throw new InvalidOperationException("Missing prestige receipt."));
+            command.CommandText = "UPDATE aether_prestige.characters SET retained_stat_points=@points WHERE realm=@realm AND character_id=@character";
+            Add(command, "points", character.LevelUpPoints);
+            if (await command.ExecuteNonQueryAsync(token).ConfigureAwait(false) != 1)
+            {
+                throw new InvalidOperationException("Missing enrolled point pool.");
+            }
         }, cancellationToken, async (connection, transaction, token) =>
         {
             // Refuse a repeated native operation BEFORE saving any new tracked progress.

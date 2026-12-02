@@ -18,10 +18,16 @@ public static class AetherCommandCatalog
     /// <summary>Sends only active commands available to the authenticated character.</summary>
     /// <param name="player">The current player.</param>
     /// <returns>A task representing the catalogue delivery.</returns>
-    public static async ValueTask SendAsync(Player player)
+    public static ValueTask SendAsync(Player player) => SendAsync(player, refreshAfterProgress: false);
+
+    /// <summary>Sends a catalogue, optionally refreshing committed progress without the request throttle.</summary>
+    /// <param name="player">The current player.</param>
+    /// <param name="refreshAfterProgress">Whether this is an internal progress refresh.</param>
+    /// <returns>A task representing the catalogue delivery.</returns>
+    public static async ValueTask SendAsync(Player player, bool refreshAfterProgress)
     {
         var staging = Environment.GetEnvironmentVariable("AETHER_LOCAL_STAGING") == "true";
-        if (staging && !AllowRequest(player))
+        if (staging && !refreshAfterProgress && !AllowRequest(player))
         {
             return;
         }
@@ -59,7 +65,9 @@ public static class AetherCommandCatalog
             {
                 Command = "/resetinfo app",
                 Usage = "/resetinfo app",
-                Name = player.GetLocalizedMessage("AetherUiPrestige"),
+                Name = status is { } counters
+                    ? $"GR {CompactCounter(counters.GrandResets, 10).Replace('…', '~')} | APP {CompactCounter(counters.Balance, 10).Replace('…', '~')}"
+                    : player.GetLocalizedMessage("AetherUiPrestigeUnavailable"),
                 Description = description,
                 Parameters = [new(player.GetLocalizedMessage("AetherUiAction"), null, nameof(String), true, ["refresh"])],
             });
@@ -134,5 +142,6 @@ public static class AetherCommandCatalog
         }
     }
 
-    private static string CompactCounter(string counter) => counter.Length <= 18 ? counter : counter[..17] + "…";
+    private static string CompactCounter(string counter, int maximumLength = 18)
+        => counter.Length <= maximumLength ? counter : counter[..(maximumLength - 1)] + "…";
 }

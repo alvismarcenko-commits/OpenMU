@@ -28,9 +28,9 @@ public class GrandResetCharacterActionTest
     /// <param name="expectedGrandResets">Resulting Grand Resets.</param>
     /// <param name="expectedPoints">Resulting assignable points.</param>
     [TestCase(99, 0, 99, 0, 42)]
-    [TestCase(100, 0, 0, 0, 0)]
-    [TestCase(101, 0, 0, 0, 0)]
-    [TestCase(250, 0, 0, 0, 0)]
+    [TestCase(100, 0, 0, 0, 42)]
+    [TestCase(101, 0, 0, 0, 42)]
+    [TestCase(250, 0, 0, 0, 42)]
     [TestCase(100, 9999, 100, 9999, 42)]
     [TestCase(100, 19, 100, 19, 42)]
     [TestCase(100, 20, 100, 20, 42)]
@@ -369,7 +369,49 @@ public class GrandResetCharacterActionTest
         Assert.That(((AtomicTestContext)player.PersistenceContext).App, Is.EqualTo(new System.Numerics.BigInteger(100)));
     }
 
-    private sealed class AtomicTestContext : MUnique.OpenMU.Persistence.InMemory.PlayerInMemoryContext, MUnique.OpenMU.Persistence.IAtomicCharacterProgressContext, MUnique.OpenMU.Persistence.IPrestigeCharacterContext
+    /// <summary>Allocated and unspent earned points remain spendable, independently of APP.</summary>
+    [Test]
+    public async Task EarnedPointsSurviveGrandResetAndNextNormalResetAsync()
+    {
+        using var player = await CreatePlayerAsync(true).ConfigureAwait(false);
+        player.Attributes![Stats.Resets] = 100;
+        player.SelectedCharacter!.LevelUpPoints = 42;
+        player.Attributes[Stats.BaseStrength] += 100;
+        player.Attributes[Stats.BaseAgility] += 200;
+        player.Attributes[Stats.BaseVitality] += 300;
+        player.Attributes[Stats.BaseEnergy] += 400;
+        const int expectedPool = 1042;
+        await new GrandResetCharacterAction(player).GrandResetCharacterAsync().ConfigureAwait(false);
+        Assert.That(player.SelectedCharacter.LevelUpPoints, Is.EqualTo(expectedPool));
+        var context = (AtomicTestContext)player.PersistenceContext;
+        Assert.That(context.RetainedPoints, Is.EqualTo(expectedPool));
+        Assert.That(context.App, Is.EqualTo(new System.Numerics.BigInteger(100)));
+        await new GrandResetCharacterAction(player).GrandResetCharacterAsync().ConfigureAwait(false);
+        Assert.That(player.SelectedCharacter.LevelUpPoints, Is.EqualTo(expectedPool));
+        Assert.That(context.Exchanges, Is.EqualTo(1));
+        player.Attributes[Stats.BaseStrength] += 1;
+        player.SelectedCharacter.LevelUpPoints--;
+        player.Attributes[Stats.Level] = 400;
+        await new ResetCharacterAction(player).ResetCharacterAsync().ConfigureAwait(false);
+        Assert.That(player.SelectedCharacter.LevelUpPoints, Is.EqualTo(expectedPool + 500));
+        Assert.That(context.RetainedPoints, Is.EqualTo(expectedPool), "Normal resets never mint another retained pool.");
+    }
+
+    /// <summary>An invalid point total must reject before any GR or APP mutation.</summary>
+    [Test]
+    public async Task EarnedPointOverflowDoesNotConsumeProgressAsync()
+    {
+        using var player = await CreatePlayerAsync(true).ConfigureAwait(false);
+        player.Attributes![Stats.Resets] = 100;
+        player.Attributes[Stats.BaseStrength] += 1;
+        player.SelectedCharacter!.LevelUpPoints = int.MaxValue;
+        Assert.ThrowsAsync<OverflowException>(async () => await new GrandResetCharacterAction(player).GrandResetCharacterAsync().ConfigureAwait(false));
+        Assert.That(player.Attributes[Stats.Resets], Is.EqualTo(100));
+        Assert.That(player.SelectedCharacter.LevelUpPoints, Is.EqualTo(int.MaxValue));
+        Assert.That(((AtomicTestContext)player.PersistenceContext).Exchanges, Is.Zero);
+    }
+
+    private sealed class AtomicTestContext : MUnique.OpenMU.Persistence.InMemory.PlayerInMemoryContext, MUnique.OpenMU.Persistence.IAtomicCharacterProgressContext, MUnique.OpenMU.Persistence.IPrestigeCharacterContext, MUnique.OpenMU.Persistence.IRetainedResetPointsContext
     {
         public AtomicTestContext()
             : base(new MUnique.OpenMU.Persistence.InMemory.InMemoryRepositoryProvider())
@@ -384,6 +426,11 @@ public class GrandResetCharacterActionTest
 
         public System.Numerics.BigInteger App { get; private set; }
 
+        public int RetainedPoints { get; private set; }
+
+        public ValueTask<int> ReadRetainedResetPointsAsync(Character character, string realm, System.Threading.CancellationToken cancellationToken = default)
+            => ValueTask.FromResult(this.RetainedPoints);
+
         public ValueTask<(string GrandResets, string Balance)?> ReadPrestigeAsync(Character character, string realm, System.Threading.CancellationToken cancellationToken = default)
             => ValueTask.FromResult<(string, string)?>((this.GrandResets.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 this.App.ToString(System.Globalization.CultureInfo.InvariantCulture)));
@@ -394,6 +441,7 @@ public class GrandResetCharacterActionTest
             await this.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
             this.GrandResets++;
             this.App += 100;
+            this.RetainedPoints = character.LevelUpPoints;
             return System.Text.Json.JsonSerializer.Serialize(new { balance_app = this.App.ToString(System.Globalization.CultureInfo.InvariantCulture) });
         }
 
