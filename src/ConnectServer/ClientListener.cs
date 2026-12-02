@@ -9,6 +9,7 @@ using Microsoft.Extensions.Logging;
 using MUnique.OpenMU.ConnectServer.PacketHandler;
 using MUnique.OpenMU.Interfaces;
 using MUnique.OpenMU.Network;
+using MUnique.OpenMU.Network.Xor;
 using Nito.AsyncEx;
 
 /// <summary>
@@ -64,7 +65,15 @@ internal class ClientListener
     /// </summary>
     public void StartListener()
     {
-        this._listener = new Listener(this._connectServerSettings.ClientListenerPort, null, null, this._loggerFactory);
+        // Some existing native client bridges apply their game XOR32 writer to the
+        // connect socket too. Keep this explicit compatibility mode local to the
+        // isolated instance; the standard unencrypted protocol remains the default.
+        var clientXorCompatibility = Environment.GetEnvironmentVariable("AETHER_CONNECT_XOR32_COMPAT") == "true";
+        this._listener = new Listener(
+            this._connectServerSettings.ClientListenerPort,
+            clientXorCompatibility ? source => new PipelinedXor32Decryptor(source) : null,
+            null,
+            this._loggerFactory);
         this._listener.ClientAccepting += this.OnClientAcceptingAsync;
         this._listener.ClientAccepted += this.OnClientAcceptedAsync;
         this._listener.Start(this._connectServerSettings.ListenerBacklog);

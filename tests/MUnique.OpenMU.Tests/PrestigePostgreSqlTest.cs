@@ -19,12 +19,49 @@ public partial class GrandResetPostgreSqlTest
         await deliverySetup.ExecuteNonQueryAsync().ConfigureAwait(false);
         await using var rulesSetup = new NpgsqlCommand(await File.ReadAllTextAsync(Path.Combine(Path.GetDirectoryName(Environment.GetEnvironmentVariable("AETHER_PRESTIGE_SQL"))!, "003-gr-app-100.sql")).ConfigureAwait(false), connection);
         await rulesSetup.ExecuteNonQueryAsync().ConfigureAwait(false);
+        await using var retainedSetup = new NpgsqlCommand("ALTER TABLE aether_prestige.characters ADD COLUMN IF NOT EXISTS retained_stat_points integer NOT NULL DEFAULT 0 CHECK(retained_stat_points>=0)", connection);
+        await retainedSetup.ExecuteNonQueryAsync().ConfigureAwait(false);
         // Explicit test-only activation in the nonce-owned isolated fixture.
         await using var seed = new NpgsqlCommand("UPDATE aether_prestige.rules SET activated=true; INSERT INTO aether_prestige.characters(realm,character_id,website_owner,game_account,name,gr_count,migration_state) VALUES(@realm,@id,1,'fixture','Fixture',CAST(@count AS numeric),'approved')", connection);
         seed.Parameters.AddWithValue("realm", realm);
         seed.Parameters.AddWithValue("id", id);
         seed.Parameters.AddWithValue("count", count);
         await seed.ExecuteNonQueryAsync().ConfigureAwait(false);
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task PrestigeRetainedPointCommitAndRollbackAsync(bool invalidPool)
+    {
+        var id = await this.SeedAsync(0).ConfigureAwait(false);
+        await this.PreparePrestigeAsync(id, "origin").ConfigureAwait(false);
+        await using (var context = this.CreateContext())
+        {
+            var character = await LoadAsync(context, id).ConfigureAwait(false);
+            character.RawAttributes.Single(a => a.DefinitionId == LevelId).Value = 1;
+            character.RawAttributes.Single(a => a.DefinitionId == ResetId).Value = 0;
+            character.LevelUpPoints = invalidPool ? -1 : 37500;
+            using var persistence = CreatePersistence(context);
+            if (invalidPool)
+            {
+                Assert.CatchAsync(async () => await ((IPrestigeCharacterContext)persistence).ExecutePrestigeExchangeAsync(character, "origin", Guid.NewGuid().ToString(), 25).ConfigureAwait(false));
+            }
+            else
+            {
+                await ((IPrestigeCharacterContext)persistence).ExecutePrestigeExchangeAsync(character, "origin", Guid.NewGuid().ToString(), 25).ConfigureAwait(false);
+                Assert.That(await ((IRetainedResetPointsContext)persistence).ReadRetainedResetPointsAsync(character, "origin").ConfigureAwait(false), Is.EqualTo(37500));
+            }
+        }
+
+        await using var verify = this.CreateContext();
+        var stored = await LoadAsync(verify, id).ConfigureAwait(false);
+        Assert.That(stored.LevelUpPoints, Is.EqualTo(invalidPool ? 42 : 37500));
+        Assert.That(await this.PrestigeStateAsync(id, "origin").ConfigureAwait(false), Is.EqualTo(invalidPool ? "0:0" : "1:100"));
+        await using var connection = new NpgsqlConnection(this._connectionString);
+        await connection.OpenAsync().ConfigureAwait(false);
+        await using var read = new NpgsqlCommand("SELECT retained_stat_points FROM aether_prestige.characters WHERE realm='origin' AND character_id=@id", connection);
+        read.Parameters.AddWithValue("id", id);
+        Assert.That(await read.ExecuteScalarAsync().ConfigureAwait(false), Is.EqualTo(invalidPool ? 0 : 37500));
     }
 
     private async Task<string> PrestigeStateAsync(Guid id, string realm = "ascension")
