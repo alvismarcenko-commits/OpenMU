@@ -32,6 +32,18 @@ public class BuildPresetTest
         Assert.That(BuildPresetChatCommandPlugIn.CalculateCost([28, 20, 25, 10, 1], current, maximum), Is.Null);
     }
 
+    /// <summary>Allows net refunds while respecting class bases and forbidden leadership.</summary>
+    [Test]
+    public void LabBuildUsesNetNativeBudget()
+    {
+        int[] baseline = [28, 20, 25, 10, 0];
+        int[] current = [38, 20, 25, 10, 0];
+        int[] maximum = [32767, 32767, 32767, 32767, 0];
+        Assert.That(BuildPresetChatCommandPlugIn.CalculateCost([28, 27, 25, 10, 0], current, maximum, baseline), Is.EqualTo(-3));
+        Assert.That(BuildPresetChatCommandPlugIn.CalculateCost([27, 27, 25, 10, 0], current, maximum, baseline), Is.Null);
+        Assert.That(BuildPresetChatCommandPlugIn.CalculateCost([28, 27, 25, 10, 1], current, maximum, baseline), Is.Null);
+    }
+
     /// <summary>Applies the same build through the chat path without spending the same points twice.</summary>
     [Test]
     public async Task ApplyBuildFromChatAsync()

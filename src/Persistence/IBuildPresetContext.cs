@@ -23,3 +23,19 @@ public interface IBuildPresetContext : IAtomicCharacterProgressContext
     /// <returns>The database operation.</returns>
     ValueTask SaveBuildPresetAsync(Character character, int slot, int classNumber, int[] targets);
 }
+
+/// <summary>Realm-scoped native preset operations for the isolated build lab.</summary>
+public interface ILabBuildPresetContext : IBuildPresetContext
+{
+    /// <summary>Reads a named preset owned by the selected character on the given realm.</summary>
+    ValueTask<(int ClassNumber, int[] Targets, string Name)?> ReadNamedBuildAsync(Character character, string realm, int slot);
+
+    /// <summary>Saves stat targets to a realm slot, retaining its existing name.</summary>
+    ValueTask SaveNamedBuildAsync(Character character, string realm, int slot, int classNumber, int[] targets);
+
+    /// <summary>Changes the name of an existing preset.</summary>
+    ValueTask<bool> RenameBuildAsync(Character character, string realm, int slot, string name);
+
+    /// <summary>Deletes an existing preset.</summary>
+    ValueTask<bool> DeleteBuildAsync(Character character, string realm, int slot);
+}
