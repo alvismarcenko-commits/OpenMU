@@ -404,6 +404,53 @@ public class CastleSiegeStateMachineTests
     }
 
     /// <summary>
+    /// Verifies that channels sharing Castle Siege storage serialize their NPC read/modify/save sequences.
+    /// </summary>
+    [Test]
+    public async Task ContextSerializesNpcSavesAcrossChannelsAsync()
+    {
+        var fixture = await CreateFixtureAsync().ConfigureAwait(false);
+        var first = new CastleSiegeContext(fixture.GameContext.Object, fixture.CastleSiegeConfiguration);
+        var second = new CastleSiegeContext(fixture.GameContext.Object, fixture.CastleSiegeConfiguration);
+        await first.LoadAsync().ConfigureAwait(false);
+        await second.LoadAsync().ConfigureAwait(false);
+        first.ActiveNpcs.Add(CreateNpcRuntime(277, 0, 100, true, true));
+        second.ActiveNpcs.Add(CreateNpcRuntime(277, 0, 100, true, true));
+
+        var firstRead = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseRead = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var storage = new Mock<IContext>();
+        storage.Setup(context => context.GetByIdAsync<CastleSiegeData>(first.SiegeData.Id, It.IsAny<CancellationToken>()))
+            .Returns(async () =>
+            {
+                firstRead.TrySetResult();
+                await releaseRead.Task.ConfigureAwait(false);
+                return first.SiegeData;
+            });
+        storage.Setup(context => context.CreateNew<CastleSiegeNpcState>(It.IsAny<object?[]>()))
+            .Returns(() => new MUnique.OpenMU.Persistence.BasicModel.CastleSiegeNpcState());
+        var provider = new Mock<IPersistenceContextProvider>();
+        provider.Setup(p => p.CreateNewTypedContext(typeof(CastleSiegeData), false, fixture.GameConfiguration))
+            .Returns(storage.Object);
+        fixture.GameContext.SetupGet(game => game.PersistenceContextProvider).Returns(provider.Object);
+        var saveFirst = first.SaveNpcStatesAsync().AsTask();
+        await firstRead.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+
+        var saveSecond = second.SaveNpcStatesAsync().AsTask();
+        try
+        {
+            storage.Verify(context => context.GetByIdAsync<CastleSiegeData>(first.SiegeData.Id, It.IsAny<CancellationToken>()), Times.Once);
+        }
+        finally
+        {
+            releaseRead.TrySetResult();
+            await Task.WhenAll(saveFirst, saveSecond).ConfigureAwait(false);
+        }
+
+        Assert.That(first.SiegeData.NpcStates, Has.Count.EqualTo(1));
+    }
+
+    /// <summary>
     /// Verifies that an incomplete runtime snapshot does not delete persistent NPC states.
     /// </summary>
     [Test]
