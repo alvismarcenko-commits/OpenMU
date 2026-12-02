@@ -178,10 +178,32 @@ public class ClassicWorldRestorationTests
 
         var snapshot = new
         {
-            GameMapDefinition = configuration.Maps.Select(map => new { ((MUnique.OpenMU.Persistence.IIdentifiable)map).Id, map.Number, map.Discriminator, Name = map.Name.ToString(), terrain_hex = Convert.ToHexString(map.TerrainData!) }),
-            MonsterDefinition = configuration.Monsters.Select(monster => new { ((MUnique.OpenMU.Persistence.IIdentifiable)monster).Id, monster.Number }),
-            MonsterSpawnArea = configuration.Maps.SelectMany(map => map.MonsterSpawns.Select(spawn => new { ((MUnique.OpenMU.Persistence.IIdentifiable)spawn).Id, GameMapId = ((MUnique.OpenMU.Persistence.IIdentifiable)map).Id, MonsterDefinitionId = ((MUnique.OpenMU.Persistence.IIdentifiable)spawn.MonsterDefinition!).Id, spawn.X1, spawn.X2, spawn.Y1, spawn.Y2, spawn.Quantity })),
+            GameMapDefinition = configuration.Maps.Select(map => new { ((MUnique.OpenMU.Persistence.IIdentifiable)map).Id, map.Number, map.Discriminator, Name = map.Name.ToString(), map.IsActive, Version = map.IntroducedIn.ToString(), RequirementCount = map.MapRequirements.Count, VariantCount = map.TerrainVariants.Count, terrain_hex = Convert.ToHexString(map.TerrainData!) }),
+            MonsterDefinition = configuration.Monsters.Select(monster => new { ((MUnique.OpenMU.Persistence.IIdentifiable)monster).Id, monster.Number,
+                Name = monster.Designation.ToString(),
+                Kind = monster.ObjectKind.ToString(),
+                Window = monster.NpcWindow.ToString(),
+                monster.IsActive,
+                StoreId = (monster.MerchantStore as MUnique.OpenMU.Persistence.IIdentifiable)?.Id,
+                QuestCount = monster.Quests.Count,
+                monster.AttackRange,
+                monster.MoveRange,
+                Attributes = monster.Attributes.Select(attribute => new { Name = attribute.AttributeDefinition?.ToString(), attribute.Value }),
+            }),
+            MonsterSpawnArea = configuration.Maps.SelectMany(map => map.MonsterSpawns.Select(spawn => new { ((MUnique.OpenMU.Persistence.IIdentifiable)spawn).Id, GameMapId = ((MUnique.OpenMU.Persistence.IIdentifiable)map).Id, MonsterDefinitionId = ((MUnique.OpenMU.Persistence.IIdentifiable)spawn.MonsterDefinition!).Id, spawn.X1, spawn.X2, spawn.Y1, spawn.Y2, spawn.Quantity, Trigger = spawn.SpawnTrigger.ToString(), spawn.WaveNumber })),
             ExitGate = configuration.Maps.SelectMany(map => map.ExitGates.Select(gate => new { ((MUnique.OpenMU.Persistence.IIdentifiable)gate).Id, MapId = ((MUnique.OpenMU.Persistence.IIdentifiable)map).Id, gate.IsSpawnGate, gate.X1, gate.X2, gate.Y1, gate.Y2 })),
+            EnterGate = configuration.Maps.SelectMany(map => map.EnterGates.Select(gate => new
+            {
+                ((MUnique.OpenMU.Persistence.IIdentifiable)gate).Id,
+                MapId = ((MUnique.OpenMU.Persistence.IIdentifiable)map).Id,
+                TargetGateId = (gate.TargetGate as MUnique.OpenMU.Persistence.IIdentifiable)?.Id,
+                gate.Number,
+                gate.LevelRequirement,
+                gate.X1,
+                gate.X2,
+                gate.Y1,
+                gate.Y2,
+            })),
             ItemDefinition = configuration.Items.Select(item => new { ((MUnique.OpenMU.Persistence.IIdentifiable)item).Id, item.Number, item.Group, item.Width, item.Height }),
             ShopItems = stores.SelectMany(store => store.Items.Select(item => new { ((MUnique.OpenMU.Persistence.IIdentifiable)item).Id, ItemStorageId = ((MUnique.OpenMU.Persistence.IIdentifiable)store).Id, DefinitionId = ((MUnique.OpenMU.Persistence.IIdentifiable)item.Definition!).Id, item.ItemSlot })),
         };

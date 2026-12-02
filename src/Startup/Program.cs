@@ -119,9 +119,7 @@ internal sealed class Program : IDisposable
             }
         }
 
-        Console.CancelKeyPress += OnCancelKeyPress;
-
-        AppDomain.CurrentDomain.ProcessExit += (sender, eventArgs) =>
+        void OnProcessExit(object? sender, EventArgs e)
         {
             if (!exitToken.IsCancellationRequested)
             {
@@ -130,31 +128,40 @@ internal sealed class Program : IDisposable
 #pragma warning restore VSTHRD103 // Call async methods when in an async method
                 Debug.WriteLine("KILL");
             }
-        };
+        }
 
-        using var program = new Program();
+        Console.CancelKeyPress += OnCancelKeyPress;
+        AppDomain.CurrentDomain.ProcessExit += OnProcessExit;
         try
         {
-            await program.InitializeAsync(args).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (FindStartupCancellation(ex) is { } cancellation)
-        {
-            Console.WriteLine(cancellation.Message);
-            Environment.ExitCode = 1;
-
-            // The exit handler above cancels the source unless it's cancelled already, but it's disposed when we return.
-            await exitCts.CancelAsync().ConfigureAwait(false);
-            return;
-        }
-
-        while (!exitToken.IsCancellationRequested)
-        {
-            await Task.Delay(100).ConfigureAwait(false);
-
-            if (_systemConfiguration?.ReadConsoleInput is true)
+            using var program = new Program();
+            try
             {
-                await HandleConsoleInputAsync(exitCts, exitToken, program).ConfigureAwait(false);
+                await program.InitializeAsync(args).ConfigureAwait(false);
             }
+            catch (Exception ex) when (FindStartupCancellation(ex) is { } cancellation)
+            {
+                Console.WriteLine(cancellation.Message);
+                Environment.ExitCode = 1;
+
+                await exitCts.CancelAsync().ConfigureAwait(false);
+                return;
+            }
+
+            while (!exitToken.IsCancellationRequested)
+            {
+                await Task.Delay(100).ConfigureAwait(false);
+
+                if (_systemConfiguration?.ReadConsoleInput is true)
+                {
+                    await HandleConsoleInputAsync(exitCts, exitToken, program).ConfigureAwait(false);
+                }
+            }
+        }
+        finally
+        {
+            AppDomain.CurrentDomain.ProcessExit -= OnProcessExit;
+            Console.CancelKeyPress -= OnCancelKeyPress;
         }
     }
 

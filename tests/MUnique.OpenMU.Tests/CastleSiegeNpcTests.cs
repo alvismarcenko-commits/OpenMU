@@ -1817,7 +1817,40 @@ public class CastleSiegeNpcTests
         }
     }
 
-    private static async ValueTask<TestFixture> CreateFixtureAsync()
+    /// <summary>
+    /// Verifies the two legacy map spawns are replaced by one managed Crown per siege.
+    /// </summary>
+    [Test]
+    public async ValueTask LegacyCrownSpawnsAreReplacedAcrossSiegesAsync()
+    {
+        var fixture = await CreateFixtureAsync(includeLegacyCrowns: true).ConfigureAwait(false);
+        var controller = fixture.Context.NpcController;
+        try
+        {
+            Assert.That(GetCrowns(), Has.Count.EqualTo(2));
+            for (var siege = 0; siege < 2; siege++)
+            {
+                await controller.PrepareAsync().ConfigureAwait(false);
+                var crown = GetCrowns().Single();
+                Assert.That(crown, Is.InstanceOf<CastleSiegeCrown>());
+                await controller.PrepareAsync().ConfigureAwait(false);
+                Assert.That(GetCrowns().Single(), Is.SameAs(crown));
+                await controller.DespawnAllAsync().ConfigureAwait(false);
+                Assert.That(GetCrowns(), Is.Empty);
+            }
+        }
+        finally
+        {
+            await controller.DespawnAllAsync().ConfigureAwait(false);
+        }
+
+        List<NonPlayerCharacter> GetCrowns() => fixture.Map.GetNpcsInRange(new Point(60, 60), 1)
+            .OfType<NonPlayerCharacter>()
+            .Where(npc => npc.Definition.Number == CastleSiegeCrown.MonsterNumber)
+            .ToList();
+    }
+
+    private static async ValueTask<TestFixture> CreateFixtureAsync(bool includeLegacyCrowns = false)
     {
         var persistenceContextProvider = new InMemoryPersistenceContextProvider();
         BasicModel.GameConfiguration gameConfiguration;
@@ -1882,6 +1915,24 @@ public class CastleSiegeNpcTests
             AddUpgrade(configuration.StatueRegenUpgrades, 1, 1, 100, 10);
 
             var crown = AddMonster(216, NpcObjectKind.PassiveNpc);
+            if (includeLegacyCrowns)
+            {
+                for (var i = 0; i < 2; i++)
+                {
+                    siegeMap.MonsterSpawns.Add(new BasicModel.MonsterSpawnArea
+                    {
+                        MonsterDefinition = crown,
+                        GameMap = siegeMap,
+                        X1 = 60,
+                        X2 = 60,
+                        Y1 = 60,
+                        Y2 = 60,
+                        Quantity = 1,
+                        SpawnTrigger = SpawnTrigger.Automatic,
+                    });
+                }
+            }
+
             var firstSwitch = AddMonster(217, NpcObjectKind.PassiveNpc);
             var secondSwitch = AddMonster(218, NpcObjectKind.PassiveNpc);
             var lever = AddMonster(219, NpcObjectKind.PassiveNpc);

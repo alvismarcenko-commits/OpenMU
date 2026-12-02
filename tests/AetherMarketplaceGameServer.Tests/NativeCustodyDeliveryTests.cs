@@ -86,11 +86,13 @@ public sealed partial class NativeCustodyDeliveryTests
     [TestCase("zen-pre-save-failure")]
     [TestCase("cancel")]
     [TestCase("cancel-full")]
+    [TestCase("ac-100")]
     [TestCase("api-ac")]
     [TestCase("api-zen")]
     [TestCase("api-cancel")]
     public async Task OriginalCustodyEntityAndReceiptSurviveFreshContextAsync(string scenario)
     {
+        var price = scenario == "ac-100" ? 100 : 1000;
         var api = scenario.StartsWith("api-", StringComparison.Ordinal) || scenario == "process-crash";
         if (scenario == "process-crash" && Environment.GetEnvironmentVariable("AETHER_V30_PROCESS_PROBE") != "1")
         {
@@ -299,7 +301,7 @@ public sealed partial class NativeCustodyDeliveryTests
             Assert.That(await intent.ExecuteScalarAsync().ConfigureAwait(false), Is.EqualTo(escrowId));
         }
 
-        Assert.That(await new GameServerNativeCustody(runtime, "Origin").ListAsync(sellerPlayer, listing, itemId, 1000, zen ? PlayerMarketCurrency.Zen : PlayerMarketCurrency.AetherCoins).ConfigureAwait(false), Is.True);
+        Assert.That(await new GameServerNativeCustody(runtime, "Origin").ListAsync(sellerPlayer, listing, itemId, price, zen ? PlayerMarketCurrency.Zen : PlayerMarketCurrency.AetherCoins).ConfigureAwait(false), Is.True);
         Assert.That(sellerPlayer.Inventory.Items.Any(i => ((MUnique.OpenMU.Persistence.IIdentifiable)i).Id == itemId), Is.False);
         Assert.That(await new GameServerNativeCustody(runtime, "Origin").ListAsync(sellerPlayer, Guid.NewGuid(), itemId, 1000).ConfigureAwait(false), Is.False, "Seller cannot reuse custody item");
         if (scenario.StartsWith("cancel", StringComparison.Ordinal))
@@ -650,6 +652,25 @@ public sealed partial class NativeCustodyDeliveryTests
         await using var verify = this._database.CreateCommand("SELECT status FROM aether_marketplace.purchase_reservation WHERE purchase_id=@id");
         verify.Parameters.AddWithValue("id", purchase);
         Assert.That(await verify.ExecuteScalarAsync().ConfigureAwait(false), Is.EqualTo("COMPLETED"));
+        if (scenario == "ac-100")
+        {
+            await using var amounts = this._database.CreateCommand("""
+                SELECT (SELECT balance FROM aether_marketplace.ac_wallet WHERE account_id=@buyer),
+                       (SELECT balance FROM aether_marketplace.ac_wallet WHERE account_id=@seller),
+                       (SELECT sum(amount) FROM aether_marketplace.castle_treasury_ledger WHERE purchase_id=@purchase),
+                       (SELECT count(*) FROM data."Item" WHERE "Id"=@item)
+                """);
+            amounts.Parameters.AddWithValue("buyer", accountId);
+            amounts.Parameters.AddWithValue("seller", sellerAccount);
+            amounts.Parameters.AddWithValue("purchase", purchase);
+            amounts.Parameters.AddWithValue("item", itemId);
+            await using var result = await amounts.ExecuteReaderAsync().ConfigureAwait(false);
+            Assert.That(await result.ReadAsync().ConfigureAwait(false), Is.True);
+            Assert.That(result.GetInt64(0), Is.EqualTo(1900));
+            Assert.That(result.GetInt64(1), Is.EqualTo(95));
+            Assert.That(result.GetInt64(2), Is.EqualTo(5));
+            Assert.That(result.GetInt64(3), Is.EqualTo(1));
+        }
     }
 
     private static async Task ExerciseHttpGatewayAsync(GameContext context, NpgsqlDataSource database, Player buyer, Player seller, Entities.Item original, Guid listing, Guid purchase, bool zen, bool cancel)

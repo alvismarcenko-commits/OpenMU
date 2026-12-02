@@ -1,4 +1,4 @@
-﻿// <copyright file="Client.cs" company="MUnique">
+// <copyright file="Client.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -126,8 +126,11 @@ internal sealed class Client : IDisposable
         this._lastReceive = DateTime.Now;
         if (sequence.Length > this._receiveBuffer.Length)
         {
-            this._logger.LogInformation($"Client {this.Address}:{this.Port} will be disconnected because it sent a packet which was too big (size of {sequence.Length}");
+            this._logger.LogInformation(
+                "Client {Address}:{Port} sent a packet of {Size} bytes, above the configured limit of {Limit}. Disconnecting.",
+                this.Address, this.Port, sequence.Length, this._receiveBuffer.Length);
             await this.Connection.DisconnectAsync().ConfigureAwait(false);
+            return;
         }
 
         sequence.CopyTo(this._receiveBuffer);

@@ -77,6 +77,39 @@ class WorldValidationTests(unittest.TestCase):
         finding = next(f for f in world.validate(snapshot)["findings"] if f["check"] == "monster_spawn")
         self.assertEqual(4, len(finding["details"]))
 
+    def test_portal_requires_a_valid_referenced_exit(self):
+        snapshot = self.snapshot()
+        bounds = {"X1": 10, "X2": 10, "Y1": 20, "Y2": 20}
+        snapshot["EnterGate"] = [{"Id": "portal", "MapId": "arena", "TargetGateId": "exit", **bounds}]
+
+        def portal_status():
+            return next(f["status"] for f in world.validate(snapshot)["findings"] if f["check"] == "portal_reference")
+
+        self.assertEqual("FAIL", portal_status())
+        snapshot["ExitGate"] = [{"Id": "exit", "MapId": "unknown", **bounds}]
+        self.assertEqual("FAIL", portal_status())
+        snapshot["ExitGate"][0]["MapId"] = "arena"
+        self.assertEqual("PASS", portal_status())
+
+    def test_portal_landing_uses_the_target_base_terrain(self):
+        snapshot = self.snapshot()
+        bounds = {"X1": 10, "X2": 10, "Y1": 20, "Y2": 20}
+        snapshot["EnterGate"] = [{"Id": "portal", "MapId": "arena", "TargetGateId": "exit", **bounds}]
+        snapshot["ExitGate"] = [{"Id": "exit", "MapId": "arena", **bounds}]
+        world_map = snapshot["GameMapDefinition"][0]
+
+        def landing_status():
+            report = world.validate(snapshot)
+            return next(f["status"] for f in report["findings"] if f["check"] == "portal_base_landing")
+
+        self.assertEqual("PASS", landing_status())
+        terrain = bytearray.fromhex(world_map["terrain_hex"])
+        terrain[3 + 20 * 256 + 10] = 4
+        world_map["terrain_hex"] = terrain.hex()
+        self.assertEqual("PARTIAL", landing_status())
+        del world_map["terrain_hex"]
+        self.assertEqual("NOT TESTED", landing_status())
+
     def test_event_template_without_map_is_valid(self):
         snapshot = self.snapshot()
         snapshot["MonsterSpawnArea"] = [{"Id": "event", "MonsterDefinitionId": "monster", "GameMapId": None, "X1": 14, "X2": 14, "Y1": 95, "Y2": 95, "Quantity": 1}]
