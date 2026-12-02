@@ -1,10 +1,11 @@
-﻿// <copyright file="CastleSiegeStateMachineTests.cs" company="MUnique">
+// <copyright file="CastleSiegeStateMachineTests.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
 namespace MUnique.OpenMU.Tests;
 
 using System.Runtime.InteropServices;
+using System.Threading;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using MUnique.OpenMU.DataModel.Configuration;
@@ -361,6 +362,45 @@ public class CastleSiegeStateMachineTests
             Assert.That(statueState.Id, Is.EqualTo(statueStateId));
             Assert.That(statueState.CurrentHp, Is.Zero);
         });
+    }
+
+    /// <summary>
+    /// Verifies that initialization can create a missing runtime state when persistence exposes a typed collection.
+    /// </summary>
+    [Test]
+    public async ValueTask ContextInitializesMissingNpcStateWithTypedPersistenceCollectionAsync()
+    {
+        var fixture = await CreateFixtureAsync().ConfigureAwait(false);
+        var definition = new MUnique.OpenMU.Persistence.BasicModel.CastleSiegeNpcDefinition
+        {
+            MonsterDefinition = new MonsterDefinition { Number = 277 },
+            InstanceId = 1,
+            IsPersistedToDatabase = true,
+        };
+        fixture.CastleSiegeConfiguration.NpcDefinitions.Add(definition);
+        fixture.CastleSiegeConfiguration.GateLifeUpgrades.Add(
+            new MUnique.OpenMU.Persistence.BasicModel.CastleSiegeUpgradeDefinition { Level = 0, Value = 250_000 });
+        var siegeData = new Mock<CastleSiegeData>();
+        siegeData.SetupGet(data => data.NpcStates)
+            .Returns(new CollectionAdapter<CastleSiegeNpcState, TypedNpcState>(new List<TypedNpcState>()));
+        var siegeStorage = new Mock<IContext>();
+        siegeStorage.Setup(storage => storage.GetAsync<CastleSiegeData>(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[] { siegeData.Object });
+        var provider = new Mock<IPersistenceContextProvider>();
+        provider.Setup(storage => storage.CreateNewTypedContext(It.IsAny<Type>(), false, fixture.GameConfiguration))
+            .Returns((Type type, bool useCache, GameConfiguration configuration) => type == typeof(CastleSiegeData)
+                ? siegeStorage.Object
+                : fixture.PersistenceContextProvider.CreateNewTypedContext(type, useCache, configuration));
+        fixture.GameContext.SetupGet(game => game.PersistenceContextProvider).Returns(provider.Object);
+        var context = new CastleSiegeContext(fixture.GameContext.Object, fixture.CastleSiegeConfiguration);
+
+        await context.LoadAsync().ConfigureAwait(false);
+        context.NpcController.InitializePersistentStructures();
+
+        var runtime = context.ActiveNpcs.Single();
+        Assert.That(runtime.PersistedState?.InstanceId, Is.EqualTo(definition.InstanceId));
+        Assert.That(runtime.IsAlive, Is.True);
+        Assert.That(siegeData.Object.NpcStates, Is.Empty);
     }
 
     /// <summary>
@@ -1070,6 +1110,10 @@ public class CastleSiegeStateMachineTests
             gameContext,
             registeredGuildId,
             notifications);
+    }
+
+    private sealed class TypedNpcState : CastleSiegeNpcState
+    {
     }
 
     private sealed record TestFixture(
