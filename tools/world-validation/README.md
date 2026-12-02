@@ -23,7 +23,7 @@ test fixture export, not a live database import or update.
 
 Checks cover finite OBJ transforms, OBJ/ATT/MAP container structure, map resource
 presence, canonical server terrain, respawn gate walkability, monster spawn
-references/bounds/quantity and the full rectangles of merchant items. The shared
+references/bounds/quantity and the full rectangles of merchant items. When an EnterGate array is present, portal bounds and target exit references are checked. The fixture export includes map requirement and terrain variant counts, NPC roles and store links, monster attributes, and spawn triggers. The shared
 client resource mapping follows the observed S6 MuMain resolver (BC/CC/Kalima/DS/IT).
 It does not establish provenance of the installed executable or WEBZEN assets.
 

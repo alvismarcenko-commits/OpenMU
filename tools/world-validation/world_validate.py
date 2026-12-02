@@ -132,6 +132,19 @@ def validate(snapshot, client_root=None):
             continue
         walkable = any(grid[y * 256 + x] in (0, 1) for y in range(gate["Y1"], gate["Y2"] + 1) for x in range(gate["X1"], gate["X2"] + 1))
         record("respawn_gate", identity, [] if walkable else ["No walkable cell"])
+    exits = {gate["Id"]: gate for gate in snapshot.get("ExitGate", [])}
+    if "EnterGate" not in snapshot:
+        record("input_table", "EnterGate", ["No portal data supplied"], "NOT TESTED")
+    for gate in snapshot.get("EnterGate", []):
+        errors = []
+        if not rectangle_valid(gate) or gate.get("MapId") not in maps:
+            errors.append("Invalid source bounds or map reference")
+        target = exits.get(gate.get("TargetGateId"))
+        if target is None:
+            errors.append("Missing target exit gate")
+        elif not rectangle_valid(target) or target.get("MapId") not in maps:
+            errors.append("Invalid target bounds or map reference")
+        record("portal_reference", gate.get("Id"), errors)
     for spawn in snapshot.get("MonsterSpawnArea", []):
         errors = []
         if not rectangle_valid(spawn):
