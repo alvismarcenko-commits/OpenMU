@@ -166,8 +166,7 @@ internal partial class PlayerContext : IPrestigeCharacterContext, IRetainedReset
         if (name.StartsWith("unified_shop_lab_native_runtime_", StringComparison.Ordinal)
             && connection is Npgsql.NpgsqlConnection postgres
             && IsUnifiedPrestigeLabDatabase(
-                name,
-                postgres.Host,
+                postgres,
                 Environment.GetEnvironmentVariable("AETHER_LOCAL_STAGING"),
                 Environment.GetEnvironmentVariable("AETHER_NATIVE_RUNTIME_LAB_DATABASE")))
         {
@@ -180,16 +179,15 @@ internal partial class PlayerContext : IPrestigeCharacterContext, IRetainedReset
     /// <summary>
     /// Checks the explicit loopback-only database binding shared with Unified Shop.
     /// </summary>
-    /// <param name="database">Database requested by the persistence context.</param>
-    /// <param name="host">PostgreSQL host from the native connection.</param>
+    /// <param name="connection">Native PostgreSQL connection, which can still be closed.</param>
     /// <param name="staging">Local staging opt-in.</param>
     /// <param name="configuredDatabase">Exact database name opted in for the unified host.</param>
     /// <returns>Whether the requested database satisfies the unified laboratory binding.</returns>
-    internal static bool IsUnifiedPrestigeLabDatabase(string database, string? host, string? staging, string? configuredDatabase)
+    internal static bool IsUnifiedPrestigeLabDatabase(Npgsql.NpgsqlConnection connection, string? staging, string? configuredDatabase)
         => staging == "true"
-           && host is "127.0.0.1" or "::1"
-           && database.StartsWith("unified_shop_lab_native_runtime_", StringComparison.Ordinal)
-           && string.Equals(database, configuredDatabase, StringComparison.Ordinal);
+           && new Npgsql.NpgsqlConnectionStringBuilder(connection.ConnectionString).Host is "127.0.0.1" or "::1"
+           && connection.Database.StartsWith("unified_shop_lab_native_runtime_", StringComparison.Ordinal)
+           && string.Equals(connection.Database, configuredDatabase, StringComparison.Ordinal);
 
     private static void Add(DbCommand command, string name, object value)
     {

@@ -27,6 +27,7 @@ public class UnifiedPrestigeLabDatabaseTest
     [TestCase("unified_shop_lab_origin", "127.0.0.1", "true", "unified_shop_lab_origin", false)]
     public void RequiresExplicitLoopbackBinding(string database, string host, string? staging, string? configuredDatabase, bool expected)
     {
-        Assert.That(PlayerContext.IsUnifiedPrestigeLabDatabase(database, host, staging, configuredDatabase), Is.EqualTo(expected));
+        using var connection = new Npgsql.NpgsqlConnection($"Host={host};Port=61432;Database={database}");
+        Assert.That(PlayerContext.IsUnifiedPrestigeLabDatabase(connection, staging, configuredDatabase), Is.EqualTo(expected));
     }
 }
