@@ -1,4 +1,4 @@
-﻿// <copyright file="ComboStateMachine.cs" company="MUnique">
+// <copyright file="ComboStateMachine.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -122,7 +122,7 @@ public sealed class ComboStateMachine : StateMachine
         {
             foreach (var step in groupedSteps)
             {
-                var stepState = new ComboState(Guid.NewGuid(), step.Skill);
+                var stepState = new ComboState(Guid.NewGuid(), step.Skill?.GetBaseSkill());
                 stepState.Name = $"Step {step.Order}: {step.Skill?.Name}";
                 stepState.PossibleTransitions = new List<State>();
                 stepState.PossibleTransitions.Add(initialState);
@@ -142,7 +142,7 @@ public sealed class ComboStateMachine : StateMachine
                     {
                         nextSteps
                             .OfType<ComboState>()
-                            .Where(p => p.RequiredSkill != step.Skill)
+                            .Where(p => p.RequiredSkill != stepState.RequiredSkill)
                             .ForEach(stepState.PossibleTransitions.Add);
                     }
                     else

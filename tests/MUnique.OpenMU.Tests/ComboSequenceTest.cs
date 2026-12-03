@@ -49,7 +49,7 @@ public class ComboSequenceTest
         var slash = new Skill();
         var twist = new Skill();
         var stab = new Skill();
-        var definition = new SkillComboDefinition { MaximumCompletionTime = TimeSpan.FromMinutes(1) };
+        var definition = new SkillComboDefinition { Id = Guid.NewGuid(), MaximumCompletionTime = TimeSpan.FromMinutes(1) };
         definition.Steps.Add(new SkillComboStep { Skill = slash, Order = 1 });
         definition.Steps.Add(new SkillComboStep { Skill = twist, Order = 2 });
         definition.Steps.Add(new SkillComboStep { Skill = stab, Order = 3, IsFinalStep = true });
@@ -63,5 +63,21 @@ public class ComboSequenceTest
         Assert.That(await combo.RegisterSkillAsync(twist).ConfigureAwait(false), Is.False);
         var completed = await Task.WhenAll(combo.RegisterSkillAsync(stab).AsTask(), combo.RegisterSkillAsync(stab).AsTask()).ConfigureAwait(false);
         Assert.That(completed.Count(value => value), Is.EqualTo(1));
+    }
+
+    /// <summary>Configured master skills and incoming casts use the same base skill identity.</summary>
+    [Test]
+    public async Task ConfiguredMasterSkillMatchesItsBaseCastAsync()
+    {
+        var starter = new Skill();
+        var finisher = new Skill();
+        var upgraded = new Skill { MasterDefinition = new MasterSkillDefinition { ReplacedSkill = starter } };
+        var definition = new SkillComboDefinition { Id = Guid.NewGuid(), MaximumCompletionTime = TimeSpan.FromMinutes(1) };
+        definition.Steps.Add(new SkillComboStep { Skill = upgraded, Order = 1 });
+        definition.Steps.Add(new SkillComboStep { Skill = finisher, Order = 2, IsFinalStep = true });
+        var combo = ComboStateMachine.Create(definition);
+
+        Assert.That(await combo.RegisterSkillAsync(upgraded).ConfigureAwait(false), Is.False);
+        Assert.That(await combo.RegisterSkillAsync(finisher).ConfigureAwait(false), Is.True);
     }
 }
