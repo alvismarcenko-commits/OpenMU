@@ -1818,6 +1818,7 @@ public class Player : AsyncDisposable, IBucketMapObserver, IAttackable, IAttacke
 
         await this._movement.StopWalkingAsync().ConfigureAwait(false);
         this.IsAlive = false;
+        await this.ResetComboProgressAsync().ConfigureAwait(false);
         this._respawnAfterDeathCts = new CancellationTokenSource();
         await this.ForEachWorldObserverAsync<IObjectGotKilledPlugIn>(p => p.ObjectGotKilledAsync(this, killer), true).ConfigureAwait(false);
 

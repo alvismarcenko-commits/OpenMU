@@ -80,4 +80,41 @@ public class ComboSequenceTest
         Assert.That(await combo.RegisterSkillAsync(upgraded).ConfigureAwait(false), Is.False);
         Assert.That(await combo.RegisterSkillAsync(finisher).ConfigureAwait(false), Is.True);
     }
+
+    /// <summary>Death and map transitions discard a partially completed native sequence.</summary>
+    /// <param name="die">Whether to kill the player instead of warping.</param>
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task PlayerLifecycleClearsComboProgressAsync(bool die)
+    {
+        using var baseline = await PlayerTestHelper.CreatePlayerAsync().ConfigureAwait(false);
+        var context = baseline.GameContext;
+        var character = PlayerTestHelper.CreateCharacter(context);
+        var opener = new Skill();
+        var finisher = new Skill();
+        var definition = new SkillComboDefinition { Id = Guid.NewGuid(), MaximumCompletionTime = TimeSpan.FromMinutes(1) };
+        definition.Steps.Add(new SkillComboStep { Skill = opener, Order = 1 });
+        definition.Steps.Add(new SkillComboStep { Skill = finisher, Order = 2, IsFinalStep = true });
+        Mock.Get(character.CharacterClass!).SetupGet(c => c.ComboDefinition).Returns(definition);
+        using var player = await PlayerTestHelper.CreatePlayerAsync(context, character).ConfigureAwait(false);
+        player.Attributes!.AddElement(new SimpleElement(1, AggregateType.AddRaw), Stats.IsSkillComboAvailable);
+        await player.ClientReadyAfterMapChangeAsync().ConfigureAwait(false);
+        var combo = player.ComboState!;
+        Assert.That(combo, Is.Not.Null);
+        Assert.That(await combo.RegisterSkillAsync(opener).ConfigureAwait(false), Is.False);
+        Assert.That(combo.CurrentState, Is.Not.SameAs(combo.InitialState));
+
+        if (die)
+        {
+            await player.PlayerState.TryAdvanceToAsync(PlayerState.EnteredWorld).ConfigureAwait(false);
+            await player.KillInstantlyAsync().ConfigureAwait(false);
+        }
+        else
+        {
+            await player.WarpToAsync(new ExitGate { Map = character.CurrentMap }).ConfigureAwait(false);
+        }
+
+        Assert.That(await combo.RegisterSkillAsync(finisher).ConfigureAwait(false), Is.False);
+        Assert.That(combo.CurrentState, Is.SameAs(combo.InitialState));
+    }
 }
