@@ -4,6 +4,8 @@
 
 namespace MUnique.OpenMU.Tests;
 
+using System.IO;
+using System.Text.Json;
 using MUnique.OpenMU.AttributeSystem;
 using MUnique.OpenMU.GameLogic;
 using MUnique.OpenMU.GameLogic.Attributes;
@@ -116,5 +118,47 @@ public class ComboSequenceTest
 
         Assert.That(await combo.RegisterSkillAsync(finisher).ConfigureAwait(false), Is.False);
         Assert.That(combo.CurrentState, Is.SameAs(combo.InitialState));
+    }
+
+    /// <summary>Executes every PR #44 sequence in the native state machine without enabling it in combat.</summary>
+    [Test]
+    public async Task IsolatedCatalogExecutesAllNativeSequencesAsync()
+    {
+        if (Environment.GetEnvironmentVariable("AETHER_GAMEPLAY_COMBO_CATALOG") is not { Length: > 0 } path)
+        {
+            Assert.Ignore("The isolated PR #44 catalog path is required.");
+            return;
+        }
+
+        using var catalog = JsonDocument.Parse(await File.ReadAllTextAsync(path).ConfigureAwait(false));
+        var entries = catalog.RootElement.GetProperty("definitions").EnumerateArray().ToArray();
+        Assert.That(entries, Has.Length.EqualTo(21));
+        foreach (var entry in entries)
+        {
+            var id = entry.GetProperty("id").GetString();
+            Assert.That(entry.GetProperty("enabled").GetBoolean(), Is.False, id);
+            var skills = entry.GetProperty("sequence").EnumerateArray()
+                .Select(number => new Skill { Id = Guid.NewGuid(), Number = number.GetInt16() })
+                .ToArray();
+            Assert.That(skills, Has.Length.EqualTo(3), id);
+            var definition = new SkillComboDefinition
+            {
+                Id = Guid.NewGuid(),
+                MaximumCompletionTime = TimeSpan.FromMilliseconds(entry.GetProperty("window_ms").GetInt32()),
+            };
+            for (var index = 0; index < skills.Length; index++)
+            {
+                definition.Steps.Add(new SkillComboStep { Skill = skills[index], Order = (byte)(index + 1), IsFinalStep = index == skills.Length - 1 });
+            }
+
+            var combo = ComboStateMachine.Create(definition);
+            Assert.That(await combo.RegisterSkillAsync(skills[0]).ConfigureAwait(false), Is.False, id);
+            Assert.That(await combo.RegisterSkillAsync(skills[2]).ConfigureAwait(false), Is.False, id);
+            Assert.That(await combo.RegisterSkillAsync(skills[0]).ConfigureAwait(false), Is.False, id);
+            Assert.That(await combo.RegisterSkillAsync(skills[1]).ConfigureAwait(false), Is.False, id);
+            Assert.That(await combo.RegisterSkillAsync(skills[2]).ConfigureAwait(false), Is.True, id);
+            Assert.That(await combo.RegisterSkillAsync(skills[2]).ConfigureAwait(false), Is.False, id);
+            TestContext.WriteLine($"{id}: sequence, wrong order and repeated finisher PASS");
+        }
     }
 }
