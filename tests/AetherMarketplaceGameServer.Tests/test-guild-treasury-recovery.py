@@ -1,5 +1,6 @@
 """Exercise the Guild Treasury schema with a fresh, network-disabled PostgreSQL container."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 from pathlib import Path
@@ -58,13 +59,18 @@ def main():
         ready()
         pg("createdb", "treasury_src")
         for file in ("marketplace-ac-wallet-fix3.sql", "marketplace-siege-payout-staging.sql",
-                     "marketplace-siege-history-staging.sql"):
+                     "marketplace-siege-history-staging.sql", "marketplace-siege-alpha-c-staging.sql"):
             pg("psql", "-Xq", "-v", "ON_ERROR_STOP=1", "-d", "treasury_src",
                input=(SCHEMA / file).read_bytes())
         suite = pg("psql", "-Xq", "-v", "ON_ERROR_STOP=1", "-d", "treasury_src",
                    input=Path(__file__).with_name("siege-payout-staging.sql").read_bytes(),
                    capture_output=True)
         (out / "payout-test.log").write_bytes(suite.stdout + suite.stderr)
+
+        alpha_suite = pg("psql", "-Xq", "-v", "ON_ERROR_STOP=1", "-d", "treasury_src",
+                         input=Path(__file__).with_name("siege-alpha-c-staging.sql").read_bytes(),
+                         capture_output=True)
+        (out / "alpha-c-test.log").write_bytes(alpha_suite.stdout + alpha_suite.stderr)
 
         query(f"""
             INSERT INTO aether_marketplace.ac_wallet (realm,account_id,balance)
@@ -128,9 +134,19 @@ def main():
             """, db)
             assert json.loads(query(snapshot, db)) == before
 
+        alpha_event, nonce = str(uuid4()), str(uuid4())
+        query(f"INSERT INTO aether_marketplace.siege_alpha_binding VALUES ('Origin','{nonce}','isolated-alpha-c');")
+        request = f"SELECT aether_marketplace.settle_siege_alpha_c('Origin','{nonce}','{alpha_event}','{GUILD}',false);"
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            outcomes = list(pool.map(lambda _: query(request), range(8)))
+        assert outcomes == ["26"] * 8
+        after = json.loads(query(snapshot))
+        assert next(g for g in after["guilds"] if g["realm"] == "Origin")["balance"] == 75
+        assert sum(a["cycle_id"] == alpha_event for a in after["awards"]) == 1
+
         evidence = {"postgres": "17.11", "four_realms": expected, "sha256": digest,
                     "backup_seconds": backup_seconds, "restore_seconds": restore_seconds,
-                    "terminal_history_guard_verified": True,
+                    "terminal_history_guard_verified": True, "alpha_parallel_calls": 8,
                     "restart_verified": True, "replay_unchanged": True, "scope": "synthetic PostgreSQL"}
         (out / "result.json").write_text(json.dumps(evidence, indent=2) + "\n", encoding="utf-8")
         print(out)
