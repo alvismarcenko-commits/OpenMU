@@ -408,13 +408,20 @@ public class CastleSiegePlugIn : IPeriodicTaskPlugIn, IObjectAddedToMapPlugIn, I
         {
             var nextState = context.Schedule.GetNextState(context.CurrentState);
             var nextPeriod = context.Schedule.CreatePeriod(nextState, context.StateEndTimeUtc);
-            await this.ChangeStateAsync(context, nextPeriod, logger).ConfigureAwait(false);
+            await this.ChangeStateAsync(context, nextPeriod, logger, scheduled: true).ConfigureAwait(false);
         }
     }
 
-    private async ValueTask ChangeStateAsync(CastleSiegeContext context, CastleSiegeStatePeriod period, ILogger logger)
+    private async ValueTask ChangeStateAsync(CastleSiegeContext context, CastleSiegeStatePeriod period, ILogger logger, bool scheduled = false)
     {
         var previousState = context.CurrentState;
+        context.CompletedScheduledBattle = scheduled && context.ObservedScheduledBattle
+            && previousState == CastleSiegeState.Start && period.State == CastleSiegeState.End
+            ? (period.StartUtc, context.GetBattleOwner()?.PersistentGuildId)
+            : null;
+        context.ObservedScheduledBattle = scheduled && previousState == CastleSiegeState.Ready
+            && period.State == CastleSiegeState.Start
+            && context.Schedule.GetNextPeriod(CastleSiegeState.Start, period.StartUtc)?.StartUtc == period.StartUtc;
         if (previousState == CastleSiegeState.Start)
         {
             await CastleSiegeParticipantTracker.TrackAsync(context, period.StartUtc).ConfigureAwait(false);

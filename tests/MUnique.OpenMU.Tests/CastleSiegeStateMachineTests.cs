@@ -532,6 +532,36 @@ public class CastleSiegeStateMachineTests
         Assert.That(recorder.Changes, Is.EqualTo(new[] { (CastleSiegeState.RegisterGuild, CastleSiegeState.Idle2) }));
     }
 
+    /// <summary>Only a witnessed scheduled battle can produce a settlement candidate.</summary>
+    /// <param name="forceEnd">Whether the end state is forced outside the scheduler.</param>
+    [TestCase(false)]
+    [TestCase(true)]
+    public async ValueTask SettlementCandidateRequiresScheduledCompletionAsync(bool forceEnd)
+    {
+        var fixture = await CreateFixtureAsync().ConfigureAwait(false);
+        var timeProvider = new ManualTimeProvider(new DateTimeOffset(2026, 8, 8, 19, 0, 0, TimeSpan.Zero));
+        var plugIn = new CastleSiegePlugIn(timeProvider);
+
+        await plugIn.ExecuteTaskAsync(fixture.GameContext.Object).ConfigureAwait(false);
+        timeProvider.Advance(TimeSpan.FromHours(1));
+        await plugIn.ExecuteTaskAsync(fixture.GameContext.Object).ConfigureAwait(false);
+        var context = plugIn.GetContext(fixture.GameContext.Object)!;
+        Assert.That(context.CurrentState, Is.EqualTo(CastleSiegeState.Start));
+
+        if (forceEnd)
+        {
+            plugIn.ForceState(CastleSiegeState.End);
+        }
+        else
+        {
+            timeProvider.Advance(TimeSpan.FromHours(2));
+        }
+
+        await plugIn.ExecuteTaskAsync(fixture.GameContext.Object).ConfigureAwait(false);
+        Assert.That(context.CurrentState, Is.EqualTo(CastleSiegeState.End));
+        Assert.That(context.CompletedScheduledBattle.HasValue, Is.EqualTo(!forceEnd));
+    }
+
     /// <summary>
     /// Verifies that the administration snapshot includes registrations and can remove one during the registration state.
     /// </summary>

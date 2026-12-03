@@ -62,6 +62,13 @@ public class CastleSiegeContext : IEventStateProvider
     public DateTime StateEndTimeUtc { get; internal set; }
 
     /// <summary>
+    /// Gets the scheduled battle outcome for the current state notification, if witnessed by this server.
+    /// </summary>
+    public (DateTime EndUtc, Guid? Winner)? CompletedScheduledBattle { get; internal set; }
+
+    internal bool ObservedScheduledBattle { get; set; }
+
+    /// <summary>
     /// Gets the Castle Siege configuration.
     /// </summary>
     public CastleSiegeConfiguration Configuration { get; }
