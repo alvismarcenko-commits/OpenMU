@@ -3,6 +3,42 @@
 -- before inserting the approved cycle and its recipients together. No runtime grant is installed.
 BEGIN;
 
+-- Fresh staging schema only. Existing personal payout journals require separate review.
+CREATE TABLE aether_marketplace.guild_ac_treasury (
+    realm text NOT NULL CHECK (realm IN ('Origin','Legacy','Evolution','Ascension')),
+    guild_id uuid NOT NULL CHECK (guild_id <> '00000000-0000-0000-0000-000000000000'),
+    balance bigint NOT NULL DEFAULT 0 CHECK (balance >= 0),
+    frozen_at timestamptz,
+    freeze_reason text,
+    PRIMARY KEY (realm, guild_id),
+    CHECK ((frozen_at IS NULL AND freeze_reason IS NULL)
+        OR (frozen_at IS NOT NULL AND COALESCE(btrim(freeze_reason), '') <> ''))
+);
+
+CREATE TABLE aether_marketplace.guild_ac_ledger (
+    operation_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    realm text NOT NULL,
+    guild_id uuid NOT NULL,
+    cycle_id uuid NOT NULL,
+    amount bigint NOT NULL CHECK (amount > 0),
+    balance_before bigint NOT NULL CHECK (balance_before >= 0),
+    balance_after bigint NOT NULL CHECK (balance_after::numeric = balance_before::numeric + amount),
+    recorded_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (realm, cycle_id, guild_id),
+    FOREIGN KEY (realm, guild_id) REFERENCES aether_marketplace.guild_ac_treasury
+);
+
+CREATE FUNCTION aether_marketplace.reject_guild_ac_ledger_mutation()
+RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog AS $$
+BEGIN
+    RAISE EXCEPTION 'Guild AC ledger is append-only';
+END;
+$$;
+
+CREATE TRIGGER guild_ac_ledger_append_only
+BEFORE UPDATE OR DELETE OR TRUNCATE ON aether_marketplace.guild_ac_ledger
+FOR EACH STATEMENT EXECUTE FUNCTION aether_marketplace.reject_guild_ac_ledger_mutation();
+
 CREATE TABLE aether_marketplace.siege_payout_cycle (
     realm text NOT NULL CHECK (realm IN ('Origin','Legacy','Evolution','Ascension')),
     cycle_id uuid NOT NULL,
@@ -11,22 +47,24 @@ CREATE TABLE aether_marketplace.siege_payout_cycle (
     available_ac bigint CHECK (available_ac >= 0),
     rollover_ac bigint CHECK (rollover_ac BETWEEN 0 AND available_ac),
     settled_at timestamptz,
+    cancelled_at timestamptz CHECK (cancelled_at IS NULL OR settled_at IS NULL),
     PRIMARY KEY (realm, cycle_id),
     CHECK ((settled_at IS NULL AND available_ac IS NULL AND rollover_ac IS NULL)
         OR (settled_at IS NOT NULL AND available_ac IS NOT NULL AND rollover_ac IS NOT NULL))
 );
+
+ALTER TABLE aether_marketplace.guild_ac_ledger
+    ADD FOREIGN KEY (realm, cycle_id) REFERENCES aether_marketplace.siege_payout_cycle;
 
 CREATE TABLE aether_marketplace.siege_payout_recipient (
     realm text NOT NULL,
     cycle_id uuid NOT NULL,
     place smallint NOT NULL CHECK (place BETWEEN 1 AND 3),
     guild_id uuid NOT NULL,
-    account_id uuid NOT NULL CHECK (account_id <> '00000000-0000-0000-0000-000000000001'),
     PRIMARY KEY (realm, cycle_id, place),
     UNIQUE (realm, cycle_id, guild_id),
-    UNIQUE (realm, cycle_id, account_id),
     FOREIGN KEY (realm, cycle_id) REFERENCES aether_marketplace.siege_payout_cycle,
-    FOREIGN KEY (realm, account_id) REFERENCES aether_marketplace.ac_wallet
+    FOREIGN KEY (realm, guild_id) REFERENCES aether_marketplace.guild_ac_treasury
 );
 
 CREATE FUNCTION aether_marketplace.settle_siege_payout(p_realm text, p_cycle uuid)
@@ -50,36 +88,34 @@ BEGIN
         RETURN cycle.rollover_ac;
     END IF;
 
-    -- Match Marketplace settlement's deterministic wallet order.
-    PERFORM 1 FROM aether_marketplace.ac_wallet w
-    WHERE w.realm = p_realm AND (w.account_id = treasury OR w.account_id IN (
-        SELECT r.account_id FROM aether_marketplace.siege_payout_recipient r
-        WHERE r.realm = p_realm AND r.cycle_id = p_cycle
-    )) ORDER BY w.account_id FOR UPDATE;
+    IF cycle.cancelled_at IS NOT NULL THEN
+        RAISE EXCEPTION 'Cancelled Siege cycle cannot pay out';
+    END IF;
 
+    -- The realm's existing Marketplace treasury wallet is the serialization point.
     SELECT balance INTO STRICT available FROM aether_marketplace.ac_wallet
-    WHERE realm = p_realm AND account_id = treasury;
+    WHERE realm = p_realm AND account_id = treasury FOR UPDATE;
 
     FOR recipient IN
-        SELECT r.place, r.account_id, w.balance
+        SELECT r.place, r.guild_id, g.balance, g.frozen_at
         FROM aether_marketplace.siege_payout_recipient r
-        JOIN aether_marketplace.ac_wallet w USING (realm, account_id)
+        JOIN aether_marketplace.guild_ac_treasury g USING (realm, guild_id)
         WHERE r.realm = p_realm AND r.cycle_id = p_cycle ORDER BY r.place
+        FOR UPDATE OF r, g
     LOOP
         award := floor(available::numeric * (CASE recipient.place
             WHEN 1 THEN 50 WHEN 2 THEN 30 ELSE 20 END) / 100)::bigint;
-        IF award = 0 THEN
+        IF award = 0 OR recipient.frozen_at IS NOT NULL THEN
             CONTINUE;
         END IF;
 
-        UPDATE aether_marketplace.ac_wallet
-        SET balance = balance + award, updated_at = now()
-        WHERE realm = p_realm AND account_id = recipient.account_id;
+        UPDATE aether_marketplace.guild_ac_treasury
+        SET balance = balance + award
+        WHERE realm = p_realm AND guild_id = recipient.guild_id;
 
-        INSERT INTO aether_marketplace.ac_wallet_ledger
-            (operation_id, realm, account_id, amount, balance_before, balance_after, operation_type, reference)
-        VALUES (gen_random_uuid(), p_realm, recipient.account_id, award, recipient.balance,
-                recipient.balance + award, 'CREDIT', operation_prefix || recipient.place);
+        INSERT INTO aether_marketplace.guild_ac_ledger
+            (realm, guild_id, cycle_id, amount, balance_before, balance_after)
+        VALUES (p_realm, recipient.guild_id, p_cycle, award, recipient.balance, recipient.balance + award);
         paid := paid + award;
     END LOOP;
 
