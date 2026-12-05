@@ -9,7 +9,6 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json;
 using System.Threading;
 using MUnique.OpenMU.GameLogic;
 using MUnique.OpenMU.GameLogic.CastleSiege;
@@ -35,8 +34,8 @@ public sealed class NativeSiegeAlphaPayoutPlugIn : ICastleSiegeStateChangedPlugI
 
         var key = FormattableString.Invariant($"aether:siege:{binding.Realm}:{result.EndUtc.Ticks}");
         var cycle = new Guid(SHA256.HashData(Encoding.UTF8.GetBytes(key)).AsSpan(0, 16));
-        await PersistAsync(binding, new PendingPayout(result.EndUtc.Ticks, cycle, result.Winner)).ConfigureAwait(false);
-        await this.DrainAsync(binding).ConfigureAwait(false);
+        var outbox = new SiegePayoutOutbox(binding.Directory, this._drainGate);
+        await outbox.EnqueueAsync(new SiegePayoutOutbox.PendingPayout(result.EndUtc.Ticks, cycle, result.Winner)).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -50,7 +49,8 @@ public sealed class NativeSiegeAlphaPayoutPlugIn : ICastleSiegeStateChangedPlugI
     {
         if (GetBinding(gameContext) is { } binding)
         {
-            await this.DrainAsync(binding).ConfigureAwait(false);
+            var outbox = new SiegePayoutOutbox(binding.Directory, this._drainGate);
+            await outbox.DrainAsync(payout => SettleAsync(binding, payout)).ConfigureAwait(false);
         }
     }
 
@@ -72,7 +72,7 @@ public sealed class NativeSiegeAlphaPayoutPlugIn : ICastleSiegeStateChangedPlugI
             return null;
         }
 
-        var settings = new NpgsqlConnectionStringBuilder(dsn);
+        var settings = new NpgsqlConnectionStringBuilder(dsn) { Timeout = 3, CommandTimeout = 5 };
         if (settings.Host is not ("127.0.0.1" or "::1"))
         {
             return null;
@@ -82,39 +82,7 @@ public sealed class NativeSiegeAlphaPayoutPlugIn : ICastleSiegeStateChangedPlugI
         return new Binding(settings.ConnectionString, realm, nonce, Path.Combine(directory, $"{realm}-{nonce:N}"));
     }
 
-    private static async Task PersistAsync(Binding binding, PendingPayout payout)
-    {
-        Directory.CreateDirectory(binding.Directory);
-        var path = Path.Combine(binding.Directory, GetFileName(payout));
-        var temporary = Path.Combine(binding.Directory, $"{Guid.NewGuid():N}.tmp");
-        try
-        {
-            await using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-            {
-                await JsonSerializer.SerializeAsync(stream, payout).ConfigureAwait(false);
-                await Task.Run(() => stream.Flush(flushToDisk: true)).ConfigureAwait(false);
-            }
-
-            try
-            {
-                File.Move(temporary, path);
-            }
-            catch (IOException) when (File.Exists(path))
-            {
-                var existing = JsonSerializer.Deserialize<PendingPayout>(await File.ReadAllTextAsync(path).ConfigureAwait(false));
-                if (existing != payout)
-                {
-                    throw;
-                }
-            }
-        }
-        finally
-        {
-            File.Delete(temporary);
-        }
-    }
-
-    private static async Task SettleAsync(Binding binding, PendingPayout payout)
+    private static async Task SettleAsync(Binding binding, SiegePayoutOutbox.PendingPayout payout)
     {
         await using var connection = new NpgsqlConnection(binding.Dsn);
         await connection.OpenAsync().ConfigureAwait(false);
@@ -127,37 +95,5 @@ public sealed class NativeSiegeAlphaPayoutPlugIn : ICastleSiegeStateChangedPlugI
         await command.ExecuteScalarAsync().ConfigureAwait(false);
     }
 
-    private static string GetFileName(PendingPayout payout)
-        => FormattableString.Invariant($"{payout.EndUtcTicks:D19}-{payout.Cycle:N}.json");
-
-    private async Task DrainAsync(Binding binding)
-    {
-        if (!Directory.Exists(binding.Directory) || !await this._drainGate.WaitAsync(0).ConfigureAwait(false))
-        {
-            return;
-        }
-
-        try
-        {
-            foreach (var path in Directory.EnumerateFiles(binding.Directory, "*.json").Order(StringComparer.Ordinal).Take(16))
-            {
-                var payout = JsonSerializer.Deserialize<PendingPayout>(await File.ReadAllTextAsync(path).ConfigureAwait(false));
-                if (payout is null || Path.GetFileName(path) != GetFileName(payout))
-                {
-                    throw new InvalidDataException("Invalid Alpha C outbox entry.");
-                }
-
-                await SettleAsync(binding, payout).ConfigureAwait(false);
-                File.Delete(path);
-            }
-        }
-        finally
-        {
-            this._drainGate.Release();
-        }
-    }
-
     private sealed record Binding(string Dsn, string Realm, Guid Nonce, string Directory);
-
-    private sealed record PendingPayout(long EndUtcTicks, Guid Cycle, Guid? Winner);
 }
