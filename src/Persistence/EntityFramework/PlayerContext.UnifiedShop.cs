@@ -114,7 +114,8 @@ internal partial class PlayerContext : IUnifiedShopPurchaseContext
                 || !parsed.RootElement.GetProperty("available").GetBoolean() || products.Length != 1
                 || !products[0].GetProperty("enabled").GetBoolean() || products[0].GetProperty("price").GetInt32() != expectedPrice)
             {
-                throw new InvalidOperationException("Catalog, availability or price is stale.");
+                result = new("STALE_QUOTE", Guid.Empty, null, expectedPrice);
+                return;
             }
 
             var product = products[0];
