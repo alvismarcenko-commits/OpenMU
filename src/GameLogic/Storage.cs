@@ -1,4 +1,4 @@
-﻿// <copyright file="Storage.cs" company="MUnique">
+// <copyright file="Storage.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -379,6 +379,28 @@ public class Storage : IStorage
         this.ItemArray[slot] = item;
         this.SetItemUsedSlots(item, columnIndex, rowIndex);
         return true;
+    }
+
+    /// <summary>
+    /// Indexes an item already committed to the backing collection without adding it again.
+    /// </summary>
+    /// <param name="item">The committed item.</param>
+    /// <returns>Whether the live slot is indexed.</returns>
+    public bool IndexCommittedItem(Item item)
+    {
+        if (!this.ItemStorage.Items.Contains(item))
+        {
+            return false;
+        }
+
+        if (this.ContainsSlot(item.ItemSlot))
+        {
+            var slot = (byte)(item.ItemSlot - this._slotOffset);
+            return ReferenceEquals(this.ItemArray[slot], item) || this.AddItemInternal(slot, item);
+        }
+
+        return this.Extensions.OfType<Storage>().FirstOrDefault(storage => storage.ContainsSlot(item.ItemSlot))
+            ?.IndexCommittedItem(item) ?? false;
     }
 
     private bool AddItem(byte slot, Item item)
