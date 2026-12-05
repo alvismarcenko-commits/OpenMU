@@ -20,6 +20,9 @@ using MUnique.OpenMU.PlugIns;
 public sealed class BuildPresetChatCommandPlugIn : IChatCommandPlugIn
 {
     private const string Command = "/build";
+    private const int FreeBuildSlots = 3;
+    private const int PremiumAdditionalSlots = 2;
+    private const int MaximumBuildSlots = FreeBuildSlots + PremiumAdditionalSlots;
     private static readonly AttributeDefinition[] Attributes = [Stats.BaseStrength, Stats.BaseAgility, Stats.BaseVitality, Stats.BaseEnergy, Stats.BaseLeadership];
 
     /// <inheritdoc />
@@ -47,14 +50,14 @@ public sealed class BuildPresetChatCommandPlugIn : IChatCommandPlugIn
         }
 
         var args = command.Split(' ', 4, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        var slots = lab is null ? 3 : ReadLimit("AETHER_BUILD_LAB_SLOTS", 2, 1, 3);
+        var slots = lab is null ? FreeBuildSlots : MaximumBuildSlots;
         var operation = args.Length > 1 ? args[1] : string.Empty;
         var slot = 0;
         var validSlot = args.Length >= 3 && int.TryParse(args[2], out slot) && slot >= 1 && slot <= slots;
         var valid = operation switch
         {
             "save" or "apply" => args.Length == 3 && validSlot,
-            "list" or "respec" => lab is not null && args.Length == 2,
+            "list" or "respec" or "premium-checkout" => lab is not null && args.Length == 2,
             "delete" => lab is not null && args.Length == 3 && validSlot,
             "rename" => lab is not null && args.Length == 4 && validSlot
                 && args[3].Length <= 24 && args[3].All(c => char.IsLetterOrDigit(c) || c is ' ' or '-' or '_'),
@@ -96,6 +99,41 @@ public sealed class BuildPresetChatCommandPlugIn : IChatCommandPlugIn
         {
             await player.ShowLocalizedBlueMessageAsync("BuildPresetUnavailable").ConfigureAwait(false);
             return;
+        }
+
+        if (lab is not null && operation == "premium-checkout")
+        {
+            var token = await lab.BeginBuildPremiumCheckoutAsync(character, realm).ConfigureAwait(false);
+            await player.ShowBlueMessageAsync(token is null
+                ? "Build Premium checkout unavailable or already active."
+                : $"BP32:{token}").ConfigureAwait(false);
+            return;
+        }
+
+        if (lab is not null)
+        {
+            var unlockedSlots = FreeBuildSlots;
+            if ((operation == "list" || slot > FreeBuildSlots)
+                && await lab.HasBuildPremiumAsync(character, realm).ConfigureAwait(false))
+            {
+                unlockedSlots += PremiumAdditionalSlots;
+            }
+
+            if (slot > unlockedSlots)
+            {
+                await player.ShowBlueMessageAsync("Build Premium slot is locked.").ConfigureAwait(false);
+                return;
+            }
+
+            if (operation == "list")
+            {
+                for (var index = unlockedSlots + 1; index <= MaximumBuildSlots; index++)
+                {
+                    await player.ShowBlueMessageAsync($"{index}: [Premium locked]").ConfigureAwait(false);
+                }
+
+                slots = unlockedSlots;
+            }
         }
 
         if (lab is not null && operation == "list")
