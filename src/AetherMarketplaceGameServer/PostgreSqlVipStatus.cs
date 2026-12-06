@@ -26,7 +26,7 @@ public sealed class PostgreSqlVipStatus(NpgsqlDataSource dataSource, string real
             async () =>
             {
                 if (!player.IsConnected || player.IsTemplatePlayer
-                    || player.PlayerState.CurrentState != PlayerState.EnteredWorld
+                    || player.SelectedCharacter is null
                     || player.Account is not IIdentifiable account || account.Id == Guid.Empty)
                 {
                     return null;

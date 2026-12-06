@@ -150,6 +150,12 @@ internal sealed class PlayerMapTransitions
             return;
         }
 
+        if (!await this.CanEnterAsync(gate.Map).ConfigureAwait(false))
+        {
+            await player.ShowBlueMessageAsync("Map access denied.").ConfigureAwait(false);
+            return;
+        }
+
         var isRespawnOnSameMap = object.Equals(player.CurrentMap?.Definition, gate.Map);
 
         // A common guard for all warps, because an instance of the map may still exist after the map got deactivated.
@@ -194,6 +200,11 @@ internal sealed class PlayerMapTransitions
     public async ValueTask RespawnAtAsync(ExitGate gate)
     {
         var player = this._player;
+        if (!await this.CanEnterAsync(gate.Map).ConfigureAwait(false))
+        {
+            gate = this.GetHomeGate();
+        }
+
         var isRespawnOnSameMap = object.Equals(player.CurrentMap?.Definition, gate.Map);
 
         if (!await this.TryRemoveFromCurrentMapAsync(isRespawnOnSameMap).ConfigureAwait(false))
@@ -248,6 +259,13 @@ internal sealed class PlayerMapTransitions
             // Without this guard, a duplicate packet adds the player (and its summon) to
             // the area of interest a second time, which the bucket does not deduplicate.
             player.Logger.LogWarning("Ignoring client-ready packet: player {0} is already on map {1}.", player, player.CurrentMap);
+            return;
+        }
+
+        if (!await this.CanEnterAsync(player.CurrentMiniGame?.Map.Definition ?? player.SelectedCharacter.CurrentMap).ConfigureAwait(false))
+        {
+            await player.ShowBlueMessageAsync("Map access denied.").ConfigureAwait(false);
+            await this.WarpToAsync(this.GetHomeGate()).ConfigureAwait(false);
             return;
         }
 
@@ -412,6 +430,34 @@ internal sealed class PlayerMapTransitions
 
         player.Logger.LogWarning("Map {0} is not hosted by any available game server, warping player {1} to its home map {2}.", unavailableMap, player, homeMap);
         await this.WarpToAsync(homeGate).ConfigureAwait(false);
+    }
+
+    private ExitGate GetHomeGate()
+    {
+        return this._player.SelectedCharacter?.CharacterClass?.HomeMap is { IsActive: true } homeMap
+            && homeMap.GetSafezoneGate() is { } gate
+            ? gate
+            : throw new InvalidOperationException("The player's home map has no active safe zone.");
+    }
+
+    private async ValueTask<bool> CanEnterAsync(GameMapDefinition? destination)
+    {
+        if (destination is null)
+        {
+            return true;
+        }
+
+        var access = new PlayerMapAccess();
+        foreach (var policy in this._player.GameContext.PlugInManager.GetActivePlugInsOf<IPlayerMapAccessPlugIn>())
+        {
+            await policy.CheckAccessAsync(this._player, destination, access).ConfigureAwait(false);
+            if (access.IsDenied)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private async ValueTask<bool> TryRemoveFromCurrentMapAsync(bool willRespawnOnSameMap)
