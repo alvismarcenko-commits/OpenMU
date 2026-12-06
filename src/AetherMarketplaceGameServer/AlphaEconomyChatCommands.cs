@@ -46,7 +46,15 @@ public sealed class AlphaEconomyChatCommands : IChatCommandPlugIn, IDisabledByDe
         }
 
         var parts = command.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length > 2 || (parts.Length == 2 && (!int.TryParse(parts[1], out var index) || index is < 1 or > 50)))
+        var graphical = parts.Length >= 2 && parts[1] == "ui";
+        var page = 1;
+        if (graphical && (parts.Length > 3 || (parts.Length == 3 && (!int.TryParse(parts[2], out page) || page is < 1 or > 50))))
+        {
+            await player.ShowBlueMessageAsync("GT14|denied").ConfigureAwait(false);
+            return;
+        }
+
+        if (!graphical && (parts.Length > 2 || (parts.Length == 2 && (!int.TryParse(parts[1], out var index) || index is < 1 or > 50))))
         {
             await player.ShowBlueMessageAsync("Usage: /guildtreasury [award 1-50]").ConfigureAwait(false);
             return;
@@ -57,13 +65,19 @@ public sealed class AlphaEconomyChatCommands : IChatCommandPlugIn, IDisabledByDe
         var response = await treasury.ReadAsync(player).ConfigureAwait(false);
         if (response is null)
         {
-            await player.ShowBlueMessageAsync("Guild Treasury unavailable for this character.").ConfigureAwait(false);
+            await player.ShowBlueMessageAsync(graphical ? "GT14|denied" : "Guild Treasury unavailable for this character.").ConfigureAwait(false);
             return;
         }
 
         using var json = JsonDocument.Parse(response);
         var root = json.RootElement;
         var awards = root.GetProperty("awards");
+        if (graphical)
+        {
+            await ShowGraphicalPageAsync(player, realm, root, awards, page).ConfigureAwait(false);
+            return;
+        }
+
         if (parts.Length == 1)
         {
             var headline = FormattableString.Invariant(
@@ -85,5 +99,25 @@ public sealed class AlphaEconomyChatCommands : IChatCommandPlugIn, IDisabledByDe
         await player.ShowBlueMessageAsync(FormattableString.Invariant($"Award {requested}: {award.GetProperty("amount").GetInt64()} AC | {date:u}")).ConfigureAwait(false);
         await player.ShowBlueMessageAsync($"Cycle: {award.GetProperty("cycle_id").GetString()}").ConfigureAwait(false);
         await player.ShowBlueMessageAsync($"Transaction: {award.GetProperty("operation_id").GetString()}").ConfigureAwait(false);
+    }
+
+    private static async ValueTask ShowGraphicalPageAsync(Player player, string realm, JsonElement root, JsonElement awards, int requested)
+    {
+        var count = awards.GetArrayLength();
+        var page = Math.Clamp(requested, 1, Math.Max(count, 1));
+        var guild = root.GetProperty("guildName").GetString()?.Replace('|', ' ');
+        var role = root.GetProperty("role").GetString();
+        var balance = root.GetProperty("balanceAc").GetInt64();
+        var header = FormattableString.Invariant($"GT14|{guild}|{realm}|{balance}|{role}|{page}|{count}");
+        if (count == 0)
+        {
+            await player.ShowBlueMessageAsync(header).ConfigureAwait(false);
+            return;
+        }
+
+        var award = awards[page - 1];
+        var date = award.GetProperty("recorded_at").GetDateTimeOffset().UtcDateTime;
+        var detail = FormattableString.Invariant($"|{date:u}|{award.GetProperty("amount").GetInt64()}|{award.GetProperty("cycle_id").GetString()}|{award.GetProperty("operation_id").GetString()}");
+        await player.ShowBlueMessageAsync(header + detail).ConfigureAwait(false);
     }
 }
