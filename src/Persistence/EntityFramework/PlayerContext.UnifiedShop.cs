@@ -11,6 +11,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading;
 using Microsoft.EntityFrameworkCore;
+using MUnique.OpenMU.DataModel;
 using MUnique.OpenMU.Persistence.EntityFramework.Model;
 
 /// <summary>Atomic system-shop operations within the existing native character boundary.</summary>
@@ -184,11 +185,16 @@ internal partial class PlayerContext : IUnifiedShopPurchaseContext
             }
 
             if (item is not Item persistent || persistent.Id == Guid.Empty || this.Context.Entry(persistent).State != EntityState.Added
-                || character.Inventory is null || !character.Inventory.Items.Contains(item) || item.ItemSlot < 12
+                || character.Inventory is null || !character.Inventory.Items.Contains(item) || item.ItemSlot < InventoryConstants.EquippableSlotsCount
+                || item.ItemSlot >= InventoryConstants.FirstStoreItemSlotIndex
                 || item.Definition is not IIdentifiable definition || definition.Id != product.GetProperty("item").GetProperty("DefinitionId").GetGuid())
             {
                 throw new InvalidOperationException("Invalid tracked native delivery.");
             }
+
+            // Validate the materialized layout while the shared character transaction owns the lock.
+            // Failure rolls back the staged item before any money or receipt is written.
+            ValidateShopInventoryFootprints(character.Inventory.Items, character.InventoryExtensions);
 
             var purchase = Guid.NewGuid();
             var before = BigInteger.Parse((string)balanceValue);
@@ -232,6 +238,47 @@ internal partial class PlayerContext : IUnifiedShopPurchaseContext
         }).ConfigureAwait(false);
         ShopCrashProbe("after_commit");
         return result;
+    }
+
+    private static void ValidateShopInventoryFootprints(IEnumerable<DataModel.Entities.Item> items, int extensions)
+    {
+        var occupied = new HashSet<int>();
+        var firstSlot = InventoryConstants.EquippableSlotsCount;
+        var extensionStart = InventoryConstants.FirstExtensionItemSlotIndex;
+        var columns = InventoryConstants.RowSize;
+        var extensionRows = InventoryConstants.RowsOfOneExtension;
+        var extensionSize = columns * extensionRows;
+        var extensionCount = Math.Clamp(extensions, 0, InventoryConstants.MaximumNumberOfExtensions);
+
+        foreach (var item in items)
+        {
+            if (item.ItemSlot < firstSlot || item.ItemSlot >= InventoryConstants.FirstStoreItemSlotIndex)
+            {
+                continue;
+            }
+
+            var page = item.ItemSlot < extensionStart ? -1 : (item.ItemSlot - extensionStart) / extensionSize;
+            var pageStart = page < 0 ? firstSlot : extensionStart + page * extensionSize;
+            var pageRows = page < 0 ? InventoryConstants.InventoryRows : extensionRows;
+            var row = (item.ItemSlot - pageStart) / columns;
+            var column = (item.ItemSlot - pageStart) % columns;
+            if (page >= extensionCount || item.Definition is not { Width: > 0, Height: > 0 } definition
+                || row + definition.Height > pageRows || column + definition.Width > columns)
+            {
+                throw new InvalidOperationException("Native shop inventory item exceeds an enabled inventory page.");
+            }
+
+            for (var y = 0; y < definition.Height; y++)
+            {
+                for (var x = 0; x < definition.Width; x++)
+                {
+                    if (!occupied.Add(item.ItemSlot + y * columns + x))
+                    {
+                        throw new InvalidOperationException("Native shop inventory item footprints overlap.");
+                    }
+                }
+            }
+        }
     }
 
     private static void ShopCrashProbe(string phase)
