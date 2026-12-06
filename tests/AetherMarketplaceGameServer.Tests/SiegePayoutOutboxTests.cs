@@ -72,4 +72,36 @@ public sealed class SiegePayoutOutboxTests
             Directory.Delete(path, recursive: true);
         }
     }
+
+    [Test]
+    public async Task RecreatesQueueAfterProcessStopsBeforeEnqueueAsync()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"siege-witness-{Guid.NewGuid():N}");
+        using var firstGate = new SemaphoreSlim(1);
+        using var restartedGate = new SemaphoreSlim(1);
+        try
+        {
+            var pending = new SiegePayoutOutbox.PendingPayout(100, Guid.NewGuid(), Guid.NewGuid());
+            await new SiegePayoutOutbox(path, firstGate).RecordResultAsync(pending).ConfigureAwait(false);
+            Assert.That(File.Exists(Path.Combine(path, pending.FileName)), Is.False);
+
+            var reopened = new SiegePayoutOutbox(path, restartedGate);
+            await reopened.RecoverResultsAsync().ConfigureAwait(false);
+            await reopened.RecoverResultsAsync().ConfigureAwait(false);
+
+            var settled = new List<SiegePayoutOutbox.PendingPayout>();
+            await reopened.DrainAsync(result =>
+            {
+                settled.Add(result);
+                return Task.CompletedTask;
+            }).ConfigureAwait(false);
+
+            Assert.That(settled, Is.EqualTo(new[] { pending }));
+            Assert.That(Directory.GetFiles(path), Is.Empty);
+        }
+        finally
+        {
+            Directory.Delete(path, recursive: true);
+        }
+    }
 }

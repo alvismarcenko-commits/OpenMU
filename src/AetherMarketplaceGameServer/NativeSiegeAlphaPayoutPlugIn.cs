@@ -21,23 +21,23 @@ using NpgsqlTypes;
 /// <summary>Connects an observed scheduled Crown outcome to the explicitly bound Alpha C settlement.</summary>
 [PlugIn]
 [Guid("93E85B70-57F0-4D67-B7CC-69C664BCAB37")]
-public sealed class NativeSiegeAlphaPayoutPlugIn : ICastleSiegeStateChangedPlugIn, IPeriodicTaskPlugIn, IDisabledByDefault
+public sealed class NativeSiegeAlphaPayoutPlugIn : ICastleSiegeResultPersistencePlugIn, IPeriodicTaskPlugIn, IDisabledByDefault
 {
     private readonly SemaphoreSlim _drainGate = new(1, 1);
     private DateTime _nextDrainAttemptUtc;
 
     /// <inheritdoc />
-    public async ValueTask CastleSiegeStateChangedAsync(IGameContext gameContext, CastleSiegeContext castleSiege, MUnique.OpenMU.DataModel.Configuration.CastleSiegeState previousState)
+    public async ValueTask PersistResultAsync(IGameContext gameContext, DateTime endUtc, Guid? winner)
     {
-        if (castleSiege.CompletedScheduledBattle is not { } result || GetBinding(gameContext) is not { } binding)
+        if (GetBinding(gameContext) is not { } binding)
         {
             return;
         }
 
-        var key = FormattableString.Invariant($"aether:siege:{binding.Realm}:{result.EndUtc.Ticks}");
+        var key = FormattableString.Invariant($"aether:siege:{binding.Realm}:{endUtc.Ticks}");
         var cycle = new Guid(SHA256.HashData(Encoding.UTF8.GetBytes(key)).AsSpan(0, 16));
         var outbox = new SiegePayoutOutbox(binding.Directory, this._drainGate);
-        await outbox.EnqueueAsync(new SiegePayoutOutbox.PendingPayout(result.EndUtc.Ticks, cycle, result.Winner)).ConfigureAwait(false);
+        await outbox.RecordResultAsync(new SiegePayoutOutbox.PendingPayout(endUtc.Ticks, cycle, winner)).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -57,6 +57,7 @@ public sealed class NativeSiegeAlphaPayoutPlugIn : ICastleSiegeStateChangedPlugI
         try
         {
             var outbox = new SiegePayoutOutbox(binding.Directory, this._drainGate);
+            await outbox.RecoverResultsAsync().ConfigureAwait(false);
             await outbox.DrainAsync(payout => SettleAsync(binding, payout)).ConfigureAwait(false);
         }
         catch (NpgsqlException exception)

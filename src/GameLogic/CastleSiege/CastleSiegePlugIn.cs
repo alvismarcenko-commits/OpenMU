@@ -1,4 +1,4 @@
-﻿// <copyright file="CastleSiegePlugIn.cs" company="MUnique">
+// <copyright file="CastleSiegePlugIn.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -415,10 +415,19 @@ public class CastleSiegePlugIn : IPeriodicTaskPlugIn, IObjectAddedToMapPlugIn, I
     private async ValueTask ChangeStateAsync(CastleSiegeContext context, CastleSiegeStatePeriod period, ILogger logger, bool scheduled = false)
     {
         var previousState = context.CurrentState;
-        context.CompletedScheduledBattle = scheduled && context.ObservedScheduledBattle
+        (DateTime EndUtc, Guid? Winner)? completedBattle = scheduled && context.ObservedScheduledBattle
             && previousState == CastleSiegeState.Start && period.State == CastleSiegeState.End
             ? (period.StartUtc, context.GetBattleOwner()?.PersistentGuildId)
             : null;
+        if (completedBattle is { } result)
+        {
+            foreach (var persistence in context.GameContext.PlugInManager.GetActivePlugInsOf<ICastleSiegeResultPersistencePlugIn>())
+            {
+                await persistence.PersistResultAsync(context.GameContext, result.EndUtc, result.Winner).ConfigureAwait(false);
+            }
+        }
+
+        context.CompletedScheduledBattle = completedBattle;
         context.ObservedScheduledBattle = scheduled && previousState == CastleSiegeState.Ready
             && period.State == CastleSiegeState.Start
             && context.Schedule.GetNextPeriod(CastleSiegeState.Start, period.StartUtc)?.StartUtc == period.StartUtc;
