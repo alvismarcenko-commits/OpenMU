@@ -1,8 +1,14 @@
-param([switch]$ValidateOnly)
+param([switch]$ValidateOnly, [switch]$ApplyToCommerceLab)
 
 $ErrorActionPreference = 'Stop'
 $container = 'aether-gameplay-v2-20261203'
 $database = 'unified_shop_lab_v34_marketplace_acceptance'
+if ($ApplyToCommerceLab) {
+    $database = 'unified_shop_lab_v34_quote_acceptance'
+    if (Get-NetTCPConnection -LocalPort (64615,64616,64701,64702,64703,64704,64705,64706) -State Listen -ErrorAction SilentlyContinue) {
+        throw 'Stop the isolated Commerce listeners before migrating.'
+    }
+}
 $expected = '965e007ac2b3be5b653e4c84f368f9d592e5da8fb6f3ab7c826814ca03ae2818 8a70fb8e42cc34616b1f825e4af116a4faafa5c76b42b0c8395b91c7423acd9b'
 if ((docker inspect $container --format '{{.Id}} {{range .Mounts}}{{.Name}}{{end}}') -ne $expected) {
     throw 'Unexpected Commerce PostgreSQL container or volume.'
@@ -19,7 +25,7 @@ $guard = @'
 BEGIN;
 DO $guard$
 BEGIN
-    IF current_database() <> 'unified_shop_lab_v34_marketplace_acceptance'
+    IF current_database() <> '__VERIFIED_COMMERCE_DATABASE__'
        OR NOT EXISTS (SELECT 1 FROM shop_admin.lab_identity WHERE realm = 'origin')
        OR to_regclass('aether_marketplace.ac_wallet') IS NULL THEN
         RAISE EXCEPTION 'Verified Commerce restore clone required';
@@ -42,6 +48,7 @@ BEGIN
 END
 $guard$;
 '@
+$guard = $guard.Replace('__VERIFIED_COMMERCE_DATABASE__', $database)
 $check = @'
 INSERT INTO shop_admin.commerce_marketplace_install(release) VALUES ('v415-v29');
 \endif
