@@ -42,6 +42,7 @@ internal partial class PlayerContext : IUnifiedShopPurchaseContext
         var characterId = ((Character)character).Id;
         var fingerprint = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{realm}|{account}|{characterId}|{currency}|{productId}|{expectedRevision}|{expectedPrice}")));
         var result = new UnifiedShopPurchaseResult("UNAVAILABLE", Guid.Empty, null, 0);
+        bool stagedPurchase = false;
         await this.SaveCharacterExchangeCoreAsync(
         character,
         (_, _, _) =>
@@ -156,6 +157,7 @@ internal partial class PlayerContext : IUnifiedShopPurchaseContext
             // IContext.CreateNew, which would acquire it again. Scope this factory
             // to this trusted materialization callback and to the two item entity types.
             bool factoryActive = true;
+            bool createdEntity = false;
             object CreateLocked(Type type)
             {
                 if (!factoryActive || (type != typeof(DataModel.Entities.Item) && type != typeof(DataModel.Entities.ItemOptionLink)))
@@ -165,6 +167,7 @@ internal partial class PlayerContext : IUnifiedShopPurchaseContext
 
                 var entity = typeof(CachingEntityFrameworkContext).Assembly.CreateNew(type);
                 this.Context.Add(entity);
+                createdEntity = true;
                 return entity;
             }
 
@@ -180,6 +183,11 @@ internal partial class PlayerContext : IUnifiedShopPurchaseContext
 
             if (item is null)
             {
+                if (createdEntity)
+                {
+                    throw new InvalidOperationException("Incomplete native delivery; reconnect and discard tracked entities.");
+                }
+
                 result = new("INVENTORY_FULL", Guid.Empty, null, expectedPrice);
                 return;
             }
@@ -234,9 +242,14 @@ internal partial class PlayerContext : IUnifiedShopPurchaseContext
             // Explicit TEST escrow. No Marketplace settlement/commission/Treasury function is called.
             command.CommandText = "INSERT INTO shop_admin.test_revenue(realm,currency,balance) VALUES(@realm,@currency,@price) ON CONFLICT(realm,currency) DO UPDATE SET balance=shop_admin.test_revenue.balance+excluded.balance; INSERT INTO shop_admin.system_purchases(id,realm,currency,account_id,character_id,request_key,product_id,catalog_revision,price,item_id,fingerprint) VALUES(@purchase,@realm,@currency,@account,@character,@key,@product,@revision,@price,@item,@fingerprint)";
             await command.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+            stagedPurchase = true;
             result = new("COMMITTED", purchase, persistent.Id, expectedPrice);
-        }).ConfigureAwait(false);
-        ShopCrashProbe("after_commit");
+        }, () => stagedPurchase).ConfigureAwait(false);
+        if (stagedPurchase)
+        {
+            ShopCrashProbe("after_commit");
+        }
+
         return result;
     }
 

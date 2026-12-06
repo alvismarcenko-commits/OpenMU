@@ -202,7 +202,7 @@ internal partial class PlayerContext : IPrestigeCharacterContext, IRetainedReset
     public ValueTask SaveCharacterExchangeAsync(DataModel.Entities.Character character, CancellationToken cancellationToken = default)
         => this.SaveCharacterExchangeCoreAsync(character, null, cancellationToken);
 
-    private async ValueTask SaveCharacterExchangeCoreAsync(DataModel.Entities.Character character, Func<DbConnection, DbTransaction, CancellationToken, ValueTask>? beforeCommit, CancellationToken cancellationToken, Func<DbConnection, DbTransaction, CancellationToken, ValueTask>? beforeSave = null)
+    private async ValueTask SaveCharacterExchangeCoreAsync(DataModel.Entities.Character character, Func<DbConnection, DbTransaction, CancellationToken, ValueTask>? beforeCommit, CancellationToken cancellationToken, Func<DbConnection, DbTransaction, CancellationToken, ValueTask>? beforeSave = null, Func<bool>? shouldSave = null)
     {
         using var contextLock = await this.LockAsync(cancellationToken).ConfigureAwait(false);
         this.EnsureExchangeContextValid();
@@ -267,6 +267,12 @@ internal partial class PlayerContext : IPrestigeCharacterContext, IRetainedReset
             if (beforeSave is not null)
             {
                 await beforeSave(this.Context.Database.GetDbConnection(), transaction.GetDbTransaction(), cancellationToken).ConfigureAwait(false);
+            }
+
+            if (shouldSave is not null && !shouldSave())
+            {
+                await transaction.RollbackAsync(cancellationToken).ConfigureAwait(false);
+                return;
             }
 
             // Explicit transaction covers every tracked stat, character field and inventory change.
