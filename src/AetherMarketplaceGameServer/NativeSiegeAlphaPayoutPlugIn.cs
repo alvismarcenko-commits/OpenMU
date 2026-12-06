@@ -10,6 +10,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
+using Microsoft.Extensions.Logging;
 using MUnique.OpenMU.GameLogic;
 using MUnique.OpenMU.GameLogic.CastleSiege;
 using MUnique.OpenMU.GameLogic.PlugIns;
@@ -23,6 +24,7 @@ using NpgsqlTypes;
 public sealed class NativeSiegeAlphaPayoutPlugIn : ICastleSiegeStateChangedPlugIn, IPeriodicTaskPlugIn, IDisabledByDefault
 {
     private readonly SemaphoreSlim _drainGate = new(1, 1);
+    private DateTime _nextDrainAttemptUtc;
 
     /// <inheritdoc />
     public async ValueTask CastleSiegeStateChangedAsync(IGameContext gameContext, CastleSiegeContext castleSiege, MUnique.OpenMU.DataModel.Configuration.CastleSiegeState previousState)
@@ -47,10 +49,21 @@ public sealed class NativeSiegeAlphaPayoutPlugIn : ICastleSiegeStateChangedPlugI
     /// <inheritdoc />
     public async ValueTask ExecuteTaskAsync(GameContext gameContext)
     {
-        if (GetBinding(gameContext) is { } binding)
+        if (DateTime.UtcNow < this._nextDrainAttemptUtc || GetBinding(gameContext) is not { } binding)
+        {
+            return;
+        }
+
+        try
         {
             var outbox = new SiegePayoutOutbox(binding.Directory, this._drainGate);
             await outbox.DrainAsync(payout => SettleAsync(binding, payout)).ConfigureAwait(false);
+        }
+        catch (NpgsqlException exception)
+        {
+            this._nextDrainAttemptUtc = DateTime.UtcNow.AddSeconds(15);
+            gameContext.LoggerFactory.CreateLogger<NativeSiegeAlphaPayoutPlugIn>()
+                .LogWarning(exception, "Alpha Siege settlement failed for {Realm}; the queued result will be retried.", binding.Realm);
         }
     }
 
