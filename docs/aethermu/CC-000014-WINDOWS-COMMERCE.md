@@ -69,3 +69,15 @@ The approved S6E3 client build opened both windows and one was activated at the 
 Kopīgās Treasury sasaistes SQL pārbaude ir izturēta ar reāla Marketplace pirkuma 5 AC ierakstu. Izolētajā transakcijā bija viens 2 AC Guild kredīts, 3 AC pārpalikums un nemainīts Legacy kontroles atlikums. Transakcija atritināta. Native Crown cikla un noturīgas kopīgās izmaksas pierādījums vēl jāiegūst.
 
 Abi S6E3 klienta logi ir atvērti. Pārdevēja un pircēja manuāla autentifikācija ir vajadzīga pirms saskarnes pārbaudes. Trīs darījuma attēli vēl nav iegūti. CC-000014 paliek CRITICAL / TESTING, S6E3 OWNER FAIL un CC-000015 TESTING.
+
+## S6E3 connection diagnosis · 2026-12-13
+
+The original approved Commerce client logs recorded a successful server list followed by disconnection, with no transition to the GameServer in those sessions. One client received its last list at 15:45:08.699 and its disconnect at 15:46:08.709. The other logged its last corresponding reply at 15:44:44.003 and the disconnect at 15:45:48.546. The isolated ConnectServer definitions on 64615 and 64616 both use a one-minute receive idle timeout. A fresh TCP connection to 127.0.0.1:64616 received four handshake bytes and, with no further traffic, returned EOF after 60.00 seconds. The source timeout path closes idle sessions after the configured interval.
+
+Connection boundaries: the client first reaches the ConnectServer at 127.0.0.1:64616 to fetch and select a server. The game endpoint is 127.0.0.1:64702 for the Commerce probe. Join/LoginServer is hosted in-process as an ILoginServer singleton and has no separate client TCP listener in this launch. It handles account reservation once a game login is attempted. The private Marketplace Gateway is HTTP on 127.0.0.1:64680 and independently returned authenticated browse HTTP 200. Configure, launch and select the server in the test client promptly when the owner is ready to authenticate.
+
+### Ziņa īpašniekam · savienojuma atkopšana
+
+Abu iepriekšējo klientu atvienošana notika servera izvēles posmā. Izolētajā ConnectServer atkārtoti izmērītas 60.00 sekundes līdz dīkstāves savienojuma slēgšanai. Autentifikācija ar abiem testa kontiem un trīs Marketplace darbību ekrānattēli vēl ir nepieciešami. S6E3 statuss paliek OWNER FAIL.
+
+Shared Treasury rollback pierādījumi saglabāti OpenMU 4642b4377. Pastāvīgais 50/30/20 attiecas uz kopējo attiecīgā Siege balvu fondu. Kopīgais native Crown, outbox, noturīga izmaksa un tās atkopšana vēl nav verificēti. Otro un trešo vietu nevar pieņemt bez objektīviem native klasifikācijas datiem.
