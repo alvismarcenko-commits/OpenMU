@@ -81,3 +81,5 @@ Connection boundaries: the client first reaches the ConnectServer at 127.0.0.1:6
 Abu iepriekšējo klientu atvienošana notika servera izvēles posmā. Izolētajā ConnectServer atkārtoti izmērītas 60.00 sekundes līdz dīkstāves savienojuma slēgšanai. Autentifikācija ar abiem testa kontiem un trīs Marketplace darbību ekrānattēli vēl ir nepieciešami. S6E3 statuss paliek OWNER FAIL.
 
 Shared Treasury rollback pierādījumi saglabāti OpenMU 4642b4377. Pastāvīgais 50/30/20 attiecas uz kopējo attiecīgā Siege balvu fondu. Kopīgais native Crown, outbox, noturīga izmaksa un tās atkopšana vēl nav verificēti. Otro un trešo vietu nevar pieņemt bez objektīviem native klasifikācijas datiem.
+
+**Pārdevēja un pircēja logi sagatavoti.** Abās lokālajās kopijās pārbaudīta apstiprinātā SHA-256 un 127.0.0.1:64616 konfigurācija. Pēc servera izvēles abos faktiskajos S6E3 logos redzams pieteikšanās dialogs. Abu klientu TCP savienojumi verificēti ESTABLISHED uz izolēto GameServer 127.0.0.1:64702. Īpašniekam nodota manuālā autentifikācija ar abiem testa kontiem. Kopīgās izmaksas un grafiskā darījuma vārti statusu saglabā.
