@@ -55,3 +55,17 @@ For each crash drill, capture the same purchase ID before interrupting the isola
 ### Ziņa īpašniekam · runtime gatavs manuālajai pārbaudei
 
 Commerce klons atbild ar autentificētu HTTP 200, un abi apstiprinātie MU Online klienti tika atvērti. Izpildi iepriekš aprakstīto vienu manuālo S6E3 pārbaudi ar abiem testa kontiem. Šoreiz loga aktivizēšana atkal divreiz beidzās ar taimautu. Iepriekš esošie native protokola pierādījumi un jaunie avāriju scenāriji ir pārbaudīti, bet jaunam vizuālajam vērtējumam vajadzīgi trīs attēli no viena jauna grafiskā darījuma. CC-000014 paliek CRITICAL / TESTING, īpašnieka vērtējums FAIL.
+
+## Shared Treasury continuation · 2026-12-13
+
+Commerce uses lowercase origin in the isolated Marketplace clone. The Alpha payout binding uses Origin in the separate Siege clone. The acceptance adapter keeps Origin on Siege cycle and Guild records and maps only the matching Castle wallet operations to origin in the same Commerce database. It accepts a single nominated completed 100 AC purchase with one +5 AC fee, locks the wallet and limits the Alpha test pool to 5 AC. It reuses the existing Alpha distribution calculation. The external wallet balance and test-pool rollover are reported separately.
+
+Test-SharedTreasuryAlpha.ps1 loaded the existing CC-000015 SQL migrations in a single transaction on the verified Commerce clone. Real Marketplace purchase b9f3c5b1-110a-42bb-a8d0-6998d997cf85 was linked to SQL test cycle abda504c-0b3d-45b7-9091-383237e765fb. Origin Guild test credit was +2 AC exactly once. The existing origin Castle wallet moved 20 → 18 AC inside the transaction. Payout and replay both returned 3 AC test-pool rollover. Legacy stayed 11 → 11 and an attempted Legacy payout with the Origin binding returned insufficient privilege. ROLLBACK restored the 20 AC balance and removed the temporary payout schema changes. The test cycle was supplied to the SQL function directly. The live native Crown → outbox → Guild Treasury path remains open.
+
+The approved S6E3 client build opened both windows and one was activated at the Realm selection screen. Client source inspection established an APP/AC NPC store UI driven by /appshop ui and /acshop ui, and server-side player Marketplace operations driven by the authenticated Gateway. An equivalent in-game player listing and purchase path in this build remains unverified. No graphical trade was claimed.
+
+### Ziņa īpašniekam · Shared Treasury un S6E3
+
+Kopīgās Treasury sasaistes SQL pārbaude ir izturēta ar reāla Marketplace pirkuma 5 AC ierakstu. Izolētajā transakcijā bija viens 2 AC Guild kredīts, 3 AC pārpalikums un nemainīts Legacy kontroles atlikums. Transakcija atritināta. Native Crown cikla un noturīgas kopīgās izmaksas pierādījums vēl jāiegūst.
+
+Abi S6E3 klienta logi ir atvērti. Pārdevēja un pircēja manuāla autentifikācija ir vajadzīga pirms saskarnes pārbaudes. Trīs darījuma attēli vēl nav iegūti. CC-000014 paliek CRITICAL / TESTING, S6E3 OWNER FAIL un CC-000015 TESTING.
