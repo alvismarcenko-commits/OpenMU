@@ -1,4 +1,4 @@
-﻿// <copyright file="RageSkillAttackAction.cs" company="MUnique">
+// <copyright file="RageSkillAttackAction.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -54,7 +54,7 @@ public class RageSkillAttackAction
     /// <param name="skillId">The skill identifier.</param>
     public async ValueTask AttackAsync(Player player, ushort explicitTargetId, ushort skillId)
     {
-        if (player.CurrentMap is not { } map)
+        if (!player.IsActive() || player.CurrentMap is not { } map)
         {
             // The player is changing the map, e.g. by a warp.
             return;
@@ -62,7 +62,7 @@ public class RageSkillAttackAction
 
         var explicitTarget = player.GetObject(explicitTargetId) as IAttackable;
         if (player.SkillList is null || player.SkillList.GetSkill(skillId) is not { Skill: { } usedSkill } skill
-                                     || (explicitTarget is not null && !explicitTarget.IsInRange(player.Position, usedSkill.Range)))
+                                     || (explicitTarget is not null && (!explicitTarget.IsActive() || explicitTarget.IsAtSafezone() || !explicitTarget.IsInRange(player.Position, usedSkill.Range))))
         {
             return;
         }
@@ -74,7 +74,7 @@ public class RageSkillAttackAction
             player,
             explicitTarget,
             searchCenter,
-            map.GetAttackablesInRange(searchCenter, usedSkill.Range));
+            map.GetAttackablesInRange(searchCenter, usedSkill.Range).Where(target => target.IsActive() && !target.IsAtSafezone()));
 
         await player.InvokeViewPlugInAsync<IShowRageAttackRangePlugIn>(p => p.ShowRageAttackRangeAsync(skillId, targets)).ConfigureAwait(false);
 
@@ -83,7 +83,8 @@ public class RageSkillAttackAction
             return;
         }
 
-        if (!await AttackActionValidator.CanAttackAsync(player, usedSkill).ConfigureAwait(false))
+        if (!await AttackActionValidator.CanAttackAsync(player, usedSkill).ConfigureAwait(false)
+            || !await player.TryConsumeForSkillAsync(skill).ConfigureAwait(false))
         {
             return;
         }

@@ -11,11 +11,32 @@ using Microsoft.EntityFrameworkCore;
 using MUnique.OpenMU.Persistence.EntityFramework.Model;
 
 /// <summary>
-/// Transaction boundary for character exchanges. No schema changes are required.
+/// Transaction boundary for character exchanges and their retained earned-point pool.
 /// </summary>
-internal partial class PlayerContext : IPrestigeCharacterContext
+internal partial class PlayerContext : IPrestigeCharacterContext, IRetainedResetPointsContext
 {
     private bool _exchangeContextInvalid;
+
+    /// <inheritdoc />
+    public async ValueTask<int> ReadRetainedResetPointsAsync(DataModel.Entities.Character character, string realm, CancellationToken cancellationToken = default)
+    {
+        this.EnsurePrestigeStagingDatabase();
+        using var contextLock = await this.LockAsync(cancellationToken).ConfigureAwait(false);
+        this.EnsureExchangeContextValid();
+        await this.Context.Database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await using var command = this.Context.Database.GetDbConnection().CreateCommand();
+            command.CommandText = "SELECT retained_stat_points FROM aether_prestige.characters WHERE realm=@realm AND character_id=@character AND migration_state='approved'";
+            Add(command, "realm", realm);
+            Add(command, "character", ((Character)character).Id);
+            return Convert.ToInt32(await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) ?? 0);
+        }
+        finally
+        {
+            await this.Context.Database.CloseConnectionAsync().ConfigureAwait(false);
+        }
+    }
 
     /// <inheritdoc />
     public async ValueTask<(string GrandResets, string Balance)?> ReadPrestigeAsync(DataModel.Entities.Character character, string realm, CancellationToken cancellationToken = default)
@@ -66,6 +87,12 @@ internal partial class PlayerContext : IPrestigeCharacterContext
             Add(command, "hash", $"native:{realm}:{((Character)character).Id}:{operationId}:{resetsBefore}");
             result = (string)(await command.ExecuteScalarAsync(token).ConfigureAwait(false)
                 ?? throw new InvalidOperationException("Missing prestige receipt."));
+            command.CommandText = "UPDATE aether_prestige.characters SET retained_stat_points=@points WHERE realm=@realm AND character_id=@character";
+            Add(command, "points", character.LevelUpPoints);
+            if (await command.ExecuteNonQueryAsync(token).ConfigureAwait(false) != 1)
+            {
+                throw new InvalidOperationException("Missing enrolled point pool.");
+            }
         }, cancellationToken, async (connection, transaction, token) =>
         {
             // Refuse a repeated native operation BEFORE saving any new tracked progress.
@@ -129,10 +156,38 @@ internal partial class PlayerContext : IPrestigeCharacterContext
 
     private void EnsurePrestigeStagingDatabase()
     {
-        var name = this.Context.Database.GetDbConnection().Database;
-        if (!new[] { "aether_prestige_staging_", "aether_prestige_test_", "aether_gr_test_", "aether_playable_ascension_" }.Any(prefix => name.StartsWith(prefix, StringComparison.Ordinal)))
-        { throw new InvalidOperationException("Prestige candidate refuses non-isolated database."); }
+        var connection = this.Context.Database.GetDbConnection();
+        var name = connection.Database;
+        if (new[] { "aether_prestige_staging_", "aether_prestige_test_", "aether_gr_test_", "aether_playable_ascension_" }.Any(prefix => name.StartsWith(prefix, StringComparison.Ordinal)))
+        {
+            return;
+        }
+
+        if (name.StartsWith("unified_shop_lab_native_runtime_", StringComparison.Ordinal)
+            && connection is Npgsql.NpgsqlConnection postgres
+            && IsUnifiedPrestigeLabDatabase(
+                postgres,
+                Environment.GetEnvironmentVariable("AETHER_LOCAL_STAGING"),
+                Environment.GetEnvironmentVariable("AETHER_NATIVE_RUNTIME_LAB_DATABASE")))
+        {
+            return;
+        }
+
+        throw new InvalidOperationException("Prestige candidate refuses non-isolated database.");
     }
+
+    /// <summary>
+    /// Checks the explicit loopback-only database binding shared with Unified Shop.
+    /// </summary>
+    /// <param name="connection">Native PostgreSQL connection, which can still be closed.</param>
+    /// <param name="staging">Local staging opt-in.</param>
+    /// <param name="configuredDatabase">Exact database name opted in for the unified host.</param>
+    /// <returns>Whether the requested database satisfies the unified laboratory binding.</returns>
+    internal static bool IsUnifiedPrestigeLabDatabase(Npgsql.NpgsqlConnection connection, string? staging, string? configuredDatabase)
+        => staging == "true"
+           && new Npgsql.NpgsqlConnectionStringBuilder(connection.ConnectionString).Host is "127.0.0.1" or "::1"
+           && connection.Database.StartsWith("unified_shop_lab_native_runtime_", StringComparison.Ordinal)
+           && string.Equals(connection.Database, configuredDatabase, StringComparison.Ordinal);
 
     private static void Add(DbCommand command, string name, object value)
     {
@@ -147,7 +202,7 @@ internal partial class PlayerContext : IPrestigeCharacterContext
     public ValueTask SaveCharacterExchangeAsync(DataModel.Entities.Character character, CancellationToken cancellationToken = default)
         => this.SaveCharacterExchangeCoreAsync(character, null, cancellationToken);
 
-    private async ValueTask SaveCharacterExchangeCoreAsync(DataModel.Entities.Character character, Func<DbConnection, DbTransaction, CancellationToken, ValueTask>? beforeCommit, CancellationToken cancellationToken, Func<DbConnection, DbTransaction, CancellationToken, ValueTask>? beforeSave = null)
+    private async ValueTask SaveCharacterExchangeCoreAsync(DataModel.Entities.Character character, Func<DbConnection, DbTransaction, CancellationToken, ValueTask>? beforeCommit, CancellationToken cancellationToken, Func<DbConnection, DbTransaction, CancellationToken, ValueTask>? beforeSave = null, Func<bool>? shouldSave = null)
     {
         using var contextLock = await this.LockAsync(cancellationToken).ConfigureAwait(false);
         this.EnsureExchangeContextValid();
@@ -212,6 +267,12 @@ internal partial class PlayerContext : IPrestigeCharacterContext
             if (beforeSave is not null)
             {
                 await beforeSave(this.Context.Database.GetDbConnection(), transaction.GetDbTransaction(), cancellationToken).ConfigureAwait(false);
+            }
+
+            if (shouldSave is not null && !shouldSave())
+            {
+                await transaction.RollbackAsync(cancellationToken).ConfigureAwait(false);
+                return;
             }
 
             // Explicit transaction covers every tracked stat, character field and inventory change.

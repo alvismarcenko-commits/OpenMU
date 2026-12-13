@@ -10,6 +10,7 @@ using MUnique.OpenMU.DataModel.Configuration;
 using MUnique.OpenMU.DataModel.Entities;
 using MUnique.OpenMU.GameLogic.CastleSiege.NPC;
 using MUnique.OpenMU.GameLogic.Views.CastleSiege;
+using Nito.AsyncEx;
 
 /// <summary>
 /// Holds the runtime state of Castle Siege for one game context.
@@ -21,6 +22,7 @@ using MUnique.OpenMU.GameLogic.Views.CastleSiege;
 public class CastleSiegeContext : IEventStateProvider
 {
     private static readonly TimeSpan JoinSideEffectDuration = TimeSpan.FromDays(7);
+    private static readonly AsyncLock NpcStateSaveLock = new();
 
     private readonly IGameContext _gameContext;
     private readonly TimeProvider _timeProvider;
@@ -418,6 +420,9 @@ public class CastleSiegeContext : IEventStateProvider
             .Select(npc => npc.PersistedState!)
             .ToDictionary(GetNpcKey);
 
+        // Multiple channels in the same process can share the Castle Siege aggregate.
+        // Serialize the entire read/modify/save so a missing NPC is inserted only once.
+        using var saveLock = await NpcStateSaveLock.LockAsync().ConfigureAwait(false);
         using var context = this._gameContext.PersistenceContextProvider.CreateNewTypedContext(typeof(CastleSiegeData), false, this._gameContext.Configuration);
         var persistentData = await context.GetByIdAsync<CastleSiegeData>(this.SiegeData.Id).ConfigureAwait(false)
             ?? throw new InvalidOperationException("The persistent Castle Siege state no longer exists.");

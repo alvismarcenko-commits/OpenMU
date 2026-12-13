@@ -44,5 +44,13 @@ public partial class GrandResetPostgreSqlTest
         Assert.That(await presets.ReadBuildPresetAsync(original, 1).ConfigureAwait(false), Is.Null);
         Assert.That(await presets.ReadBuildPresetAsync(other, 2).ConfigureAwait(false), Is.Null);
         Assert.That(original.LevelUpPoints, Is.EqualTo(42));
+
+        var lab = (ILabBuildPresetContext)reader;
+        Assert.That(await lab.RenameBuildAsync(original, "ascension", 2, "Native test").ConfigureAwait(false), Is.True);
+        Assert.That((await lab.ReadNamedBuildAsync(original, "ascension", 2).ConfigureAwait(false))?.Name, Is.EqualTo("Native test"));
+        Assert.That(await lab.ReadNamedBuildAsync(original, "origin", 2).ConfigureAwait(false), Is.Null);
+        Assert.That(await lab.DeleteBuildAsync(other, "ascension", 2).ConfigureAwait(false), Is.False);
+        Assert.That(await lab.DeleteBuildAsync(original, "ascension", 2).ConfigureAwait(false), Is.True);
+        Assert.That(await lab.ReadNamedBuildAsync(original, "ascension", 2).ConfigureAwait(false), Is.Null);
     }
 }

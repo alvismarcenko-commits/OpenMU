@@ -36,5 +36,11 @@ public class GrandResetChatCommandPlugIn : IChatCommandPlugIn, IDisabledByDefaul
 
         var resetAction = new GrandResetCharacterAction(player);
         await resetAction.GrandResetCharacterAsync().ConfigureAwait(false);
+        if (Environment.GetEnvironmentVariable("AETHER_LOCAL_STAGING") == "true")
+        {
+            // Refresh the existing graphical command catalogue after the native
+            // transaction has finished, including the rejected-repeat case.
+            await AetherCommandCatalog.SendAsync(player, refreshAfterProgress: true).ConfigureAwait(false);
+        }
     }
 }

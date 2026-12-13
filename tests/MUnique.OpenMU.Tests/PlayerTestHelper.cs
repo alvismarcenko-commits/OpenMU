@@ -71,10 +71,11 @@ public static class PlayerTestHelper
     /// </summary>
     /// <param name="gameContext">The game context.</param>
     /// <returns>The test player.</returns>
-    public static async ValueTask<Player> CreatePlayerAsync(IGameContext gameContext)
+    /// <param name="character">An optional initialized test character.</param>
+    public static async ValueTask<Player> CreatePlayerAsync(IGameContext gameContext, Character? character = null)
     {
         var player = new TestPlayer(gameContext);
-        await EnterWorldAsync(player, CreateCharacter(gameContext)).ConfigureAwait(false);
+        await EnterWorldAsync(player, character ?? CreateCharacter(gameContext)).ConfigureAwait(false);
         return player;
     }
 

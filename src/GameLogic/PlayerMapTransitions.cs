@@ -60,6 +60,7 @@ internal sealed class PlayerMapTransitions
         {
             await (player.SkillCancelTokenSource?.CancelAsync() ?? Task.CompletedTask).ConfigureAwait(false);
 
+            await player.ResetComboProgressAsync().ConfigureAwait(false);
             await this._movement.StopWalkingAsync().ConfigureAwait(false);
             await this._movement.ResetMovementStateAsync().ConfigureAwait(false);
 
@@ -165,6 +166,7 @@ internal sealed class PlayerMapTransitions
             return;
         }
 
+        await player.ResetComboProgressAsync().ConfigureAwait(false);
         await this.PlaceAtGateAsync(gate).ConfigureAwait(false);
         player.CurrentMap = null; // Will be set again, when the client acknowledged the map change by F3 12 packet.
 

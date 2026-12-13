@@ -531,7 +531,6 @@ public sealed class CastleSiegeNpcController
                         InstanceId = definition.InstanceId,
                         CurrentHp = this.GetInitialHealth(monsterNumber),
                     };
-                    this._context.SiegeData.NpcStates.Add(state);
                 }
             }
 

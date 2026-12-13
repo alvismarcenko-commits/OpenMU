@@ -10,6 +10,7 @@ using MUnique.OpenMU.GameLogic.PlayerActions;
 using MUnique.OpenMU.GameLogic.Views.Character;
 using MUnique.OpenMU.GameLogic.Views.Login;
 using MUnique.OpenMU.GameLogic.Views.NPC;
+using MUnique.OpenMU.Persistence;
 
 /// <summary>
 /// Action to reset a character.
@@ -86,6 +87,10 @@ public class ResetCharacterAction
             return;
         }
 
+        var retainedPoints = configuration.PrestigeEnabled && this._player.PersistenceContext is IRetainedResetPointsContext retainedContext
+            ? await retainedContext.ReadRetainedResetPointsAsync(this._player.SelectedCharacter, configuration.PrestigeRealm).ConfigureAwait(false)
+            : 0;
+        _ = checked(retainedPoints + resetProgression.TotalPointsAfterReset);
         if (!await this.TryConsumeResetCostsAsync(configuration, resetProgression).ConfigureAwait(false))
         {
             return;
@@ -94,7 +99,7 @@ public class ResetCharacterAction
         this._player.Attributes[Stats.Resets] = resetProgression.NextResetCount;
         this._player.Attributes[Stats.Level] = configuration.LevelAfterReset;
         this._player.SelectedCharacter.Experience = 0;
-        this.UpdateStats(configuration, resetProgression);
+        this.UpdateStats(configuration, resetProgression, retainedPoints);
         await this._player.ResetComboProgressAsync().ConfigureAwait(false);
         if (configuration.MoveHome)
         {
@@ -188,7 +193,7 @@ public class ResetCharacterAction
         return requiredItems;
     }
 
-    private void UpdateStats(ResetConfiguration configuration, ResetProgression resetProgression)
+    private void UpdateStats(ResetConfiguration configuration, ResetProgression resetProgression, int retainedPoints)
     {
         if (configuration.ResetStats)
         {
@@ -199,7 +204,7 @@ public class ResetCharacterAction
 
         if (configuration.ReplacePointsPerReset)
         {
-            this._player.SelectedCharacter!.LevelUpPoints = resetProgression.TotalPointsAfterReset;
+            this._player.SelectedCharacter!.LevelUpPoints = checked(retainedPoints + resetProgression.TotalPointsAfterReset);
         }
         else
         {
