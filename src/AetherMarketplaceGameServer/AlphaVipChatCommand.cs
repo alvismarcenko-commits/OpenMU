@@ -93,6 +93,10 @@ public sealed class AlphaVipChatCommand : IChatCommandPlugIn, IDisabledByDefault
                 account.WCoinC = remaining;
                 return FormattableString.Invariant($"Alpha VIP purchase: {days} days | WCoinC {remaining} | {expiry:u}");
             }
+            catch (PostgresException exception) when (exception.SqlState == "P0001" && exception.MessageText == "VIP is already active")
+            {
+                return "Alpha VIP is already active.";
+            }
             catch (PostgresException exception) when (exception.SqlState == "P0001" && exception.MessageText == "Insufficient WCoin C")
             {
                 return "Alpha VIP insufficient WCoinC.";
