@@ -135,3 +135,22 @@ inventory notifications, reconnect, option persistence and every deployed Realm.
 An existing `Main.exe` alone does not prove compatibility with the reference
 Season 6 Episode 3 1.04d client. Never label the candidate 100% accepted while
 that stage or the production topology verification remains outstanding.
+
+## CC-000014 Commerce launcher handoff
+
+The existing Windows Commerce launcher initializes the shop plug-in but omits
+the Gateway environment. With no opt-in flag, the Gateway returns HTTP 503
+before authenticating the request or querying PostgreSQL.
+
+The repository helper `deploy/aethermu-europe/origin-prestige-staging/CommerceMarketplaceEnvironment.ps1`
+builds the host's private settings for the dedicated Commerce acceptance clone.
+The launcher must verify the container, published loopback binding, database
+identity and settlement migration marker before consuming the settings. Supply
+the actual server IDs and a fresh server-only token. Scope the returned values
+to the Commerce host process. Keep the existing game's database connection and
+the role-constrained Gateway connection separate. Start the website only after
+the authenticated loopback browse health check returns HTTP 200.
+
+Run `Test-CommerceMarketplaceEnvironment.ps1` from the same directory to verify
+the positive configuration and six rejected inputs. This test neither launches
+the host nor establishes a Marketplace session.
