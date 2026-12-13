@@ -20,6 +20,42 @@ internal partial class PlayerContext : ILabBuildPresetContext
     public async ValueTask<(int ClassNumber, int[] Targets, string Name)?> ReadNamedBuildAsync(DataModel.Entities.Character character, string realm, int slot)
         => await this.ReadBuildCoreAsync(character, realm, slot, true).ConfigureAwait(false);
 
+    /// <inheritdoc />
+    public async ValueTask<string?> BeginBuildPremiumCheckoutAsync(DataModel.Entities.Character character, string realm)
+    {
+        if (Environment.GetEnvironmentVariable("AETHER_BUILD_PREMIUM_CHECKOUT") != "true"
+            || this.Context.Database.GetDbConnection().Database is not ("unified_shop_lab_native_runtime_build_premium_v32" or "unified_shop_lab_native_runtime_build_premium_v34"))
+        {
+            return null;
+        }
+
+        this.EnsurePrestigeStagingDatabase();
+        using var contextLock = await this.LockAsync(default).ConfigureAwait(false);
+        this.EnsureExchangeContextValid();
+        var characterId = ((Character)character).Id;
+        return await this.Context.Database.SqlQuery<string?>($"""
+            SELECT aether_build.begin_premium_checkout(c."AccountId", c."Id", {realm}) AS "Value"
+            FROM data."Character" c WHERE c."Id" = {characterId}
+            """).SingleOrDefaultAsync().ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async ValueTask<bool> HasBuildPremiumAsync(DataModel.Entities.Character character, string realm)
+    {
+        this.EnsurePrestigeStagingDatabase();
+        using var contextLock = await this.LockAsync(default).ConfigureAwait(false);
+        this.EnsureExchangeContextValid();
+        var characterId = ((Character)character).Id;
+        return await this.Context.Database.SqlQuery<bool>($"""
+            SELECT EXISTS (
+                SELECT 1 FROM aether_build.premium_entitlements e
+                JOIN data."Character" c ON c."Id" = e.character_id AND c."AccountId" = e.account_id
+                WHERE e.character_id = {characterId} AND e.realm = {realm}
+                    AND e.status = 'active' AND e.payment_status = 'authorized_demo'
+            ) AS "Value"
+            """).SingleAsync().ConfigureAwait(false);
+    }
+
     private async ValueTask<(int ClassNumber, int[] Targets, string Name)?> ReadBuildCoreAsync(DataModel.Entities.Character character, string realm, int slot, bool includeName)
     {
         this.EnsurePrestigeStagingDatabase();

@@ -27,6 +27,12 @@ public interface IBuildPresetContext : IAtomicCharacterProgressContext
 /// <summary>Realm-scoped native preset operations for the isolated build lab.</summary>
 public interface ILabBuildPresetContext : IBuildPresetContext
 {
+    /// <summary>Starts a scoped one-time checkout session.</summary>
+    ValueTask<string?> BeginBuildPremiumCheckoutAsync(Character character, string realm);
+
+    /// <summary>Reads whether the selected character owns the demo Build Premium grant in this Realm.</summary>
+    ValueTask<bool> HasBuildPremiumAsync(Character character, string realm);
+
     /// <summary>Reads a named preset owned by the selected character on the given realm.</summary>
     ValueTask<(int ClassNumber, int[] Targets, string Name)?> ReadNamedBuildAsync(Character character, string realm, int slot);
 
