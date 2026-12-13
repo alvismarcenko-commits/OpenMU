@@ -10,7 +10,7 @@ function New-CommerceMarketplaceEnvironment {
     $connection.set_ConnectionString($ConnectionString)
     $hostName = if ($connection.ContainsKey('Host')) { $connection['Host'] } else { $connection['Server'] }
     $port = [int]$connection['Port']
-    if ($hostName -ne '127.0.0.1' -or $connection['Database'] -cne $Database -or
+    if (($connection.ContainsKey('Host') -and $connection.ContainsKey('Server')) -or $hostName -ne '127.0.0.1' -or $connection['Database'] -cne $Database -or
         $Database -cne 'unified_shop_lab_v34_marketplace_acceptance' -or
         $port -lt 1024 -or $port -gt 65535) {
         throw 'Marketplace requires the verified, loopback-only Commerce acceptance database.'

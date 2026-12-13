@@ -16,6 +16,7 @@ if ($environment.AETHER_NATIVE_MARKETPLACE_ENABLED -cne 'true' -or
 
 $reject = @(
     @{ Dsn = $dsn.Replace('127.0.0.1','10.0.0.1'); Ids = @(0); Token = $token },
+    @{ Dsn = "$dsn;Server=10.0.0.1"; Ids = @(0); Token = $token },
     @{ Dsn = $dsn.Replace($db,'origin_live'); Ids = @(0); Token = $token },
     @{ Dsn = $dsn.Replace('55496','0'); Ids = @(0); Token = $token },
     @{ Dsn = $dsn; Ids = @(0,0); Token = $token },
@@ -28,4 +29,4 @@ foreach ($case in $reject) {
     catch { $rejected = $_.Exception.Message -like 'Marketplace requires*' }
     if (!$rejected) { throw 'Unsafe Marketplace settings were not rejected as expected.' }
 }
-'Marketplace configuration and six rejection checks passed.'
+'Marketplace configuration and seven rejection checks passed.'

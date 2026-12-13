@@ -152,5 +152,5 @@ the role-constrained Gateway connection separate. Start the website only after
 the authenticated loopback browse health check returns HTTP 200.
 
 Run `Test-CommerceMarketplaceEnvironment.ps1` from the same directory to verify
-the positive configuration and six rejected inputs. This test neither launches
+the positive configuration and seven rejected inputs. This test neither launches
 the host nor establishes a Marketplace session.
