@@ -64,6 +64,19 @@ public sealed class CastleSiegeGuildClassifierTests
             new HashSet<Guid> { winner, challenger }, new[] { evidence, evidence with { ObjectiveId = "statue" } }));
     }
 
+    [Test]
+    public void OneCharacterCannotQualifyTwoRegisteredGuilds()
+    {
+        var winner = Guid.NewGuid();
+        var challenger = Guid.NewGuid();
+        var opponent = Guid.NewGuid();
+        var evidence = Observe(challenger, "gate", DateTimeOffset.UnixEpoch);
+        var reassigned = evidence with { EventId = Guid.NewGuid(), Guild = opponent };
+
+        Assert.Throws<InvalidOperationException>(() => Evaluate(new Policy("test-v1", 1, 1), winner,
+            new HashSet<Guid> { winner, challenger, opponent }, new[] { evidence, reassigned }));
+    }
+
     private static Objective Observe(Guid guild, string target, DateTimeOffset time)
         => new(Guid.NewGuid(), guild, Guid.NewGuid(), target, time);
 }

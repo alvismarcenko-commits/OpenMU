@@ -30,12 +30,19 @@ public static class CastleSiegeGuildClassifier
         }
 
         var events = new Dictionary<Guid, Objective>();
+        var guildByCharacter = new Dictionary<Guid, Guid>();
         foreach (var objective in objectives)
         {
             if (objective.EventId == Guid.Empty || objective.Guild == Guid.Empty || objective.Character == Guid.Empty
                 || string.IsNullOrWhiteSpace(objective.ObjectiveId) || objective.AtUtc.Offset != TimeSpan.Zero)
             {
                 throw new ArgumentException("Incomplete native objective evidence.", nameof(objectives));
+            }
+
+            if (!guildByCharacter.TryAdd(objective.Character, objective.Guild)
+                && guildByCharacter[objective.Character] != objective.Guild)
+            {
+                throw new InvalidOperationException("Native objective evidence attributes one character to multiple guilds.");
             }
 
             if (!events.TryAdd(objective.EventId, objective) && events[objective.EventId] != objective)
