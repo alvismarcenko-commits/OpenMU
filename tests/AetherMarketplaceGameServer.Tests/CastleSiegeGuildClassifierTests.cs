@@ -77,6 +77,23 @@ public sealed class CastleSiegeGuildClassifierTests
             new HashSet<Guid> { winner, challenger, opponent }, new[] { evidence, reassigned }));
     }
 
+    [TestCase(1)]
+    [TestCase(2)]
+    [TestCase(3)]
+    public void RanksOnlyTheNativeWinnerAndEligibleRegisteredChallengers(int guildCount)
+    {
+        var guilds = Enumerable.Range(0, guildCount).Select(_ => Guid.NewGuid()).ToArray();
+        var objectives = guilds.Skip(1).SelectMany((guild, index) => new[]
+        {
+            Observe(guild, "gate", DateTimeOffset.UnixEpoch.AddSeconds(index * 2)),
+            Observe(guild, "statue", DateTimeOffset.UnixEpoch.AddSeconds((index * 2) + 1)),
+        });
+        var report = Evaluate(new Policy("simulation-v1", 2, 2), guilds[0], guilds.ToHashSet(), objectives);
+
+        Assert.That(report.Rankings.Select(ranking => ranking.Guild), Is.EqualTo(guilds));
+        Assert.That(report.ContestedGuilds, Is.Empty);
+    }
+
     private static Objective Observe(Guid guild, string target, DateTimeOffset time)
         => new(Guid.NewGuid(), guild, Guid.NewGuid(), target, time);
 }
