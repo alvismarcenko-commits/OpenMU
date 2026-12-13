@@ -1,4 +1,4 @@
-param([switch]$ValidateOnly, [switch]$ApplyToCommerceLab)
+param([switch]$ValidateOnly, [switch]$ApplyToCommerceLab, [ValidatePattern('^[0-9a-f]{64}$')][string]$DedicatedCloneId)
 
 $ErrorActionPreference = 'Stop'
 $container = 'aether-gameplay-v2-20261203'
@@ -10,7 +10,13 @@ if ($ApplyToCommerceLab) {
     }
 }
 $expected = '965e007ac2b3be5b653e4c84f368f9d592e5da8fb6f3ab7c826814ca03ae2818 8a70fb8e42cc34616b1f825e4af116a4faafa5c76b42b0c8395b91c7423acd9b'
-if ((docker inspect $container --format '{{.Id}} {{range .Mounts}}{{.Name}}{{end}}') -ne $expected) {
+if ($DedicatedCloneId) {
+    if ($ApplyToCommerceLab) { throw 'Select only one Commerce target.' }
+    $container = 'aether-v34-marketplace-integration'
+    if ((docker inspect $container --format '{{.Id}} {{.State.Running}} {{json .HostConfig.PortBindings}}') -notin @("$DedicatedCloneId true {}", "$DedicatedCloneId true null")) {
+        throw 'Expected the running dedicated container with no published ports.'
+    }
+} elseif ((docker inspect $container --format '{{.Id}} {{range .Mounts}}{{.Name}}{{end}}') -ne $expected) {
     throw 'Unexpected Commerce PostgreSQL container or volume.'
 }
 
@@ -66,5 +72,5 @@ $statements = foreach ($migration in $migrations) {
     Get-Content -LiteralPath (Join-Path $source $migration) -Raw
 }
 $end = if ($ValidateOnly) { 'ROLLBACK;' } else { 'COMMIT;' }
-(@($guard) + $statements + @($check, $end)) -join "`n" | docker exec -i $container psql -U postgres -d $database -v ON_ERROR_STOP=1
+(@($guard) + $statements + @($check, $end)) -join "`n" | docker exec -i $container psql -X -U postgres -d $database -v ON_ERROR_STOP=1
 if ($LASTEXITCODE) { throw 'Marketplace migration failed. The transaction was not committed.' }
