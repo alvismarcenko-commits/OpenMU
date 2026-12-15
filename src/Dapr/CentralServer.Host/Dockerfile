@@ -1,4 +1,4 @@
-FROM mcr.microsoft.com/dotnet/aspnet:10.0-alpine AS base
+FROM mcr.microsoft.com/dotnet/aspnet:10.0.16-alpine3.24 AS base
 WORKDIR /app
 
 # OpenMU uses localized texts, which require the culture data of ICU.
