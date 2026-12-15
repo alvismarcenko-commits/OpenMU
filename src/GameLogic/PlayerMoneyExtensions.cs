@@ -17,12 +17,13 @@ public static class PlayerMoneyExtensions
     /// <returns><c>True</c>, if the player inventory had enough money to remove; Otherwise, <c>false</c>.</returns>
     public static bool TryRemoveMoney(this Player player, int value)
     {
-        if (player.Money < value)
+        var balance = player.Money;
+        if (value < 0 || balance < value)
         {
             return false;
         }
 
-        player.Money = checked(player.Money - value);
+        player.Money = balance - value;
         return true;
     }
 
@@ -34,17 +35,14 @@ public static class PlayerMoneyExtensions
     /// <returns><c>True</c>, if the player inventory had space to add money; Otherwise, <c>false</c>.</returns>
     public static bool TryAddMoney(this Player player, int value)
     {
-        if (player.Money + value > player.GameContext?.Configuration?.MaximumInventoryMoney)
+        var balance = (long)player.Money + value;
+        var maximum = player.GameContext?.Configuration?.MaximumInventoryMoney ?? int.MaxValue;
+        if (balance < 0 || balance > maximum)
         {
             return false;
         }
 
-        if (player.Money + value < 0)
-        {
-            return false;
-        }
-
-        player.Money = checked(player.Money + value);
+        player.Money = (int)balance;
         return true;
     }
 
@@ -56,7 +54,7 @@ public static class PlayerMoneyExtensions
     /// <returns><c>True</c>, if the player inventory had enough money to move; Otherwise, <c>false</c>.</returns>
     public static bool TryDepositVaultMoney(this Player player, uint value)
     {
-        if (player.Vault is null)
+        if (player.Vault is null || value > int.MaxValue)
         {
             return false;
         }
@@ -84,7 +82,7 @@ public static class PlayerMoneyExtensions
     /// <returns><c>True</c>, if the vault is not locked, had enough money to move and player inventory isn't maximum; Otherwise, <c>false</c>.</returns>
     public static bool TryTakeVaultMoney(this Player player, uint value)
     {
-        if (player.Vault is null || player.IsVaultLocked)
+        if (player.Vault is null || player.IsVaultLocked || value > int.MaxValue)
         {
             return false;
         }

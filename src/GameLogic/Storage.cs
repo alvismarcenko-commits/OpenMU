@@ -168,24 +168,26 @@ public class Storage : IStorage
     /// <inheritdoc/>
     public bool TryAddMoney(int value)
     {
-        if (this.ItemStorage.Money + value < 0)
+        var balance = (long)this.ItemStorage.Money + value;
+        if (balance is < 0 or > int.MaxValue)
         {
             return false;
         }
 
-        this.ItemStorage.Money = this.ItemStorage.Money + value;
+        this.ItemStorage.Money = (int)balance;
         return true;
     }
 
     /// <inheritdoc/>
     public bool TryRemoveMoney(int value)
     {
-        if (this.ItemStorage.Money - value < 0)
+        var balance = this.ItemStorage.Money;
+        if (value < 0 || balance < value)
         {
             return false;
         }
 
-        this.ItemStorage.Money = this.ItemStorage.Money - value;
+        this.ItemStorage.Money = balance - value;
         return true;
     }
 

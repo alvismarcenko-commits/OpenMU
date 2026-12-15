@@ -354,24 +354,9 @@ public class BotFeaturePlugIn : IFeaturePlugIn, IPeriodicTaskPlugIn, ISupportCus
             }
         }
 
-        // The proof-of-concept accounts remain an optional extra hook to animate existing (non-bot)
-        // accounts. They are not part of the partitioned population, so only one server animates them.
-        if (partition.IsGenerator)
+        if (partition.IsGenerator && !string.IsNullOrWhiteSpace(configuration.ProofOfConceptAccounts))
         {
-            foreach (var loginName in configuration.ParseProofOfConceptAccounts())
-            {
-                try
-                {
-                    if (await state.Manager.SpawnBotAsync(gameContext, loginName).ConfigureAwait(false))
-                    {
-                        started++;
-                    }
-                }
-                catch (Exception ex)
-                {
-                    logger.LogError(ex, "Failed to spawn proof-of-concept bot for account '{LoginName}'.", loginName);
-                }
-            }
+            logger.LogWarning("Legacy proof-of-concept accounts are ignored. Only the partitioned bot population can spawn.");
         }
 
         logger.LogInformation("Bot feature started {Started} of {Total} bots.", started, total);

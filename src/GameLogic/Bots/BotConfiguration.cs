@@ -123,11 +123,8 @@ public class BotConfiguration
     public int PotionStockCharges { get; set; } = 60;
 
     /// <summary>
-    /// Gets or sets a comma separated list of login names of existing accounts to animate as bots.
-    /// This is an optional extra hook alongside the generated population (see
-    /// <see cref="NumberOfAccounts"/>): every listed account gets a bot driving its first character.
-    /// These accounts are animated as-is and are not part of the partitioned, capacity-limited
-    /// population, so leave it empty unless you specifically want to drive existing accounts.
+    /// Gets or sets the legacy proof-of-concept setting, retained for configuration compatibility.
+    /// The bot feature ignores this setting.
     /// </summary>
     [Display(Name = nameof(MUnique.OpenMU.GameLogic.Properties.PlugInResources.BotConfiguration_ProofOfConceptAccounts_Name), Description = nameof(MUnique.OpenMU.GameLogic.Properties.PlugInResources.BotConfiguration_ProofOfConceptAccounts_Description), ResourceType = typeof(MUnique.OpenMU.GameLogic.Properties.PlugInResources))]
     public string ProofOfConceptAccounts { get; set; } = string.Empty;

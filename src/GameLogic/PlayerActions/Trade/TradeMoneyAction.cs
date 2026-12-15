@@ -27,14 +27,13 @@ public class TradeMoneyAction
         }
 
         // Check if the Player got enough Zen/Money
-        if (player.Money < moneyAmount)
+        if (player.Money < moneyAmount || player.TradingMoney < 0
+            || !player.TryAddMoney(player.TradingMoney - (int)moneyAmount))
         {
             return;
         }
 
         // Add the Money to the Trade
-        player.TryAddMoney(player.TradingMoney);
-        player.TryAddMoney((int)(-1 * moneyAmount));
         player.TradingMoney = (int)moneyAmount;
         await player.InvokeViewPlugInAsync<IUpdateMoneyPlugIn>(p => p.UpdateMoneyAsync()).ConfigureAwait(false);
         await player.InvokeViewPlugInAsync<IRequestedTradeMoneyHasBeenSetPlugIn>(p => p.RequestedTradeMoneyHasBeenSetAsync()).ConfigureAwait(false);

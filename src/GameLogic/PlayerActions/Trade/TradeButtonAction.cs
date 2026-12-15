@@ -77,6 +77,14 @@ public class TradeButtonAction : BaseTradeAction
             return TradeResult.Cancelled;
         }
 
+        var traderBalance = (long)trader.Money + tradingPartner.TradingMoney;
+        var partnerBalance = (long)tradingPartner.Money + trader.TradingMoney;
+        if (trader.TradingMoney < 0 || tradingPartner.TradingMoney < 0
+            || traderBalance is < 0 or > int.MaxValue || partnerBalance is < 0 or > int.MaxValue)
+        {
+            return TradeResult.Cancelled;
+        }
+
         using var itemContext = trader.GameContext.PersistenceContextProvider.CreateNewTradeContext();
         var traderItems = trader.TemporaryStorage!.Items.ToList();
         var tradePartnerItems = tradingPartner.TemporaryStorage!.Items.ToList();
@@ -109,8 +117,8 @@ public class TradeButtonAction : BaseTradeAction
             await itemContext.SaveChangesAsync().ConfigureAwait(false);
             this.AttachItemsToPersistenceContext(traderItems, trader.TradingPartner.PersistenceContext);
             this.AttachItemsToPersistenceContext(tradePartnerItems, trader.PersistenceContext);
-            trader.Money += trader.TradingPartner.TradingMoney;
-            trader.TradingPartner.Money += trader.TradingMoney;
+            trader.Money = (int)traderBalance;
+            tradingPartner.Money = (int)partnerBalance;
             await trader.TradingPartner.InvokeViewPlugInAsync<IChangeTradeButtonStatePlugIn>(p => p.ChangeTradeButtonStateAsync(TradeButtonState.Checked)).ConfigureAwait(false);
             this.ResetTradeState(trader.TradingPartner);
             this.ResetTradeState(trader);

@@ -186,7 +186,7 @@ public class LoginAction
             }
 
             var loadedAccount = await player.PersistenceContext.GetAccountByLoginNameAsync(username).ConfigureAwait(false);
-            if (loadedAccount is null)
+            if (loadedAccount is null || loadedAccount.IsBot)
             {
                 await ReleaseLoginServerRegistrationAsync(player).ConfigureAwait(false);
                 player.Logger.LogError("Failed to load account {Username} after authentication.", username);
@@ -286,7 +286,7 @@ public class LoginAction
                 await player.InvokeViewPlugInAsync<IShowLoginResultPlugIn>(p => p.ShowLoginResultAsync(LoginResult.ConnectionError)).ConfigureAwait(false);
             }
 
-            return account;
+            return account is { IsBot: false } ? account : null;
         }
         catch (Exception ex)
         {

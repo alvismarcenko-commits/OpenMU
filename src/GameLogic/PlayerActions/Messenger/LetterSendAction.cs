@@ -28,7 +28,7 @@ public class LetterSendAction
     {
         using var loggerScope = player.Logger.BeginScope(this.GetType());
         var sendPrice = player.GameContext.Configuration.LetterSendPrice;
-        if (player.Money < sendPrice)
+        if (sendPrice < 0 || player.Money < sendPrice)
         {
             await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.NotEnoughMoneyToSendLetter)).ConfigureAwait(false);
             await player.InvokeViewPlugInAsync<ILetterSendResultPlugIn>(p => p.LetterSendResultAsync(LetterSendSuccess.NotEnoughMoney, letterId)).ConfigureAwait(false);
@@ -57,7 +57,7 @@ public class LetterSendAction
             }
 
             await player.InvokeViewPlugInAsync<ILetterSendResultPlugIn>(p => p.LetterSendResultAsync(LetterSendSuccess.Success, letterId)).ConfigureAwait(false);
-            player.TryAddMoney(-sendPrice);
+            player.TryRemoveMoney(sendPrice);
         }
         catch (Exception ex)
         {

@@ -205,14 +205,14 @@ internal sealed class BotGenerator
     public async ValueTask<int> DeleteAllBotsAsync(CancellationToken cancellationToken = default)
     {
         using var context = this._gameContext.PersistenceContextProvider.CreateNewPlayerContext(this._gameContext.Configuration);
-        var loginNames = await this.CollectBotLoginNamesAsync(context, cancellationToken).ConfigureAwait(false);
+        var candidates = await this.CollectBotAccountsAsync(context, cancellationToken).ConfigureAwait(false);
 
         var deleted = 0;
         var failed = 0;
-        foreach (var loginName in loginNames)
+        foreach (var (loginName, accountId) in candidates)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var outcome = await this.TryDeleteBotAccountAsync(loginName, context, cancellationToken).ConfigureAwait(false);
+            var outcome = await this.TryDeleteBotAccountAsync(loginName, accountId, context, cancellationToken).ConfigureAwait(false);
             if (outcome == BotAccountDeleteOutcome.Deleted)
             {
                 deleted++;
@@ -229,7 +229,7 @@ internal sealed class BotGenerator
 
         if (failed > 0)
         {
-            throw new InvalidOperationException($"{failed} of {loginNames.Count} bot account(s) could not be deleted.");
+            throw new InvalidOperationException($"{failed} of {candidates.Count} bot account(s) could not be deleted.");
         }
 
         return deleted;
@@ -427,18 +427,18 @@ internal sealed class BotGenerator
     }
 
     /// <summary>
-    /// Collects the login names of all bot accounts, ordered by login name.
+    /// Collects the identities of all bot accounts, ordered by login name.
     /// </summary>
     /// <param name="context">The persistence context.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>The login names of the bot accounts.</returns>
+    /// <returns>The login names and immutable identifiers of the bot accounts.</returns>
     /// <remarks>
     /// Collected first, deleted afterwards: the paging query orders by login name, so deleting while
     /// paging would shift the accounts which are not visited yet into the pages already passed.
     /// </remarks>
-    private async ValueTask<List<string>> CollectBotLoginNamesAsync(IPlayerContext context, CancellationToken cancellationToken)
+    private async ValueTask<List<(string LoginName, Guid AccountId)>> CollectBotAccountsAsync(IPlayerContext context, CancellationToken cancellationToken)
     {
-        var loginNames = new List<string>();
+        var candidates = new List<(string LoginName, Guid AccountId)>();
         const int pageSize = 100;
         var skip = 0;
         while (true)
@@ -450,17 +450,18 @@ internal sealed class BotGenerator
                 break;
             }
 
-            loginNames.AddRange(page.Where(account => account.IsBot).Select(account => account.LoginName));
+            candidates.AddRange(page.Where(account => account.IsBot).Select(account => (account.LoginName, account.GetId())));
             skip += page.Count;
         }
 
-        return loginNames;
+        return candidates;
     }
 
     /// <summary>
     /// Tries to delete a single bot account with its characters, item storages, and items.
     /// </summary>
     /// <param name="loginName">The login name of the bot account.</param>
+    /// <param name="accountId">The identifier observed while enumerating bot accounts.</param>
     /// <param name="context">The persistence context.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The outcome of the deletion.</returns>
@@ -470,7 +471,7 @@ internal sealed class BotGenerator
     /// instead of switching the feature off with the bot accounts still in the database.
     /// Cancellation is never swallowed.
     /// </remarks>
-    private async ValueTask<BotAccountDeleteOutcome> TryDeleteBotAccountAsync(string loginName, IPlayerContext context, CancellationToken cancellationToken)
+    private async ValueTask<BotAccountDeleteOutcome> TryDeleteBotAccountAsync(string loginName, Guid accountId, IPlayerContext context, CancellationToken cancellationToken)
     {
         Account? account = null;
         try
@@ -484,6 +485,13 @@ internal sealed class BotGenerator
             if (account is null)
             {
                 return BotAccountDeleteOutcome.NotFound;
+            }
+
+            if (!account.IsBot || account.IsTemplate || account.State != AccountState.Normal
+                || accountId == Guid.Empty || account.GetId() != accountId)
+            {
+                context.Detach(account);
+                return BotAccountDeleteOutcome.Failed;
             }
 
             foreach (var character in account.Characters)

@@ -7,6 +7,7 @@ namespace MUnique.OpenMU.GameLogic.Bots;
 using System.Collections.Concurrent;
 using System.Linq;
 using MUnique.OpenMU.GameLogic.Offline;
+using MUnique.OpenMU.Persistence;
 
 /// <summary>
 /// Manages the lifecycle of server-side bots.
@@ -59,7 +60,7 @@ public sealed class BotManager
             var character = characterSlot is { } slot
                 ? account?.Characters.FirstOrDefault(c => c.CharacterSlot == slot)
                 : account?.Characters.OrderBy(c => c.CharacterSlot).FirstOrDefault();
-            if (account is null || character is null)
+            if (account is not { IsBot: true } || character is null)
             {
                 bot.Logger.LogWarning("Bot account '{LoginName}' (slot {Slot}) could not be loaded or has no character.", loginName, characterSlot);
                 await bot.DisposeAsync().ConfigureAwait(false);
@@ -79,7 +80,7 @@ public sealed class BotManager
             // Provide AI settings so the bot actually hunts (a missing config means a single-tile range).
             bot.MuHelperSettings = new BotMuHelperSettings();
 
-            if (!await bot.InitializeAsync(loginName, character.Name).ConfigureAwait(false))
+            if (!await bot.InitializeAsync(loginName, character.Name, account.GetId()).ConfigureAwait(false))
             {
                 await this.RemoveAndDisposeAsync(key, bot).ConfigureAwait(false);
                 return false;

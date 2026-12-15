@@ -8,6 +8,7 @@ using MUnique.OpenMU.DataModel.Entities;
 using MUnique.OpenMU.GameLogic.MuHelper;
 using MUnique.OpenMU.GameLogic.Views;
 using MUnique.OpenMU.Pathfinding;
+using MUnique.OpenMU.Persistence;
 using MUnique.OpenMU.PlugIns;
 
 /// <summary>
@@ -172,15 +173,20 @@ public class OfflinePlayer : Player
     /// </summary>
     /// <param name="loginName">The account login name.</param>
     /// <param name="characterName">The character name to continue with.</param>
+    /// <param name="botAccountId">The previously verified identity for a managed bot.</param>
     /// <returns><c>true</c> if successfully started.</returns>
-    public async ValueTask<bool> InitializeAsync(string loginName, string characterName)
+    public async ValueTask<bool> InitializeAsync(string loginName, string characterName, Guid? botAccountId = null)
     {
         try
         {
             this.StartTimestamp = DateTime.UtcNow;
 
             var account = await this.PersistenceContext.GetAccountByLoginNameAsync(loginName).ConfigureAwait(false);
-            if (account is null)
+            if (account is null
+                || (this is Bots.BotPlayer
+                    ? !account.IsBot || account.IsTemplate || account.State != AccountState.Normal
+                        || botAccountId is null || botAccountId == Guid.Empty || account.GetId() != botAccountId
+                    : account.IsBot))
             {
                 this.Logger.LogError("Failed to load account {LoginName} for offline session.", loginName);
                 return false;

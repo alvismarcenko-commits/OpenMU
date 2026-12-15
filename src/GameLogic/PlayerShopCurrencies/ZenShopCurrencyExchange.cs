@@ -14,7 +14,7 @@ public sealed class ZenShopCurrencyExchange : IShopCurrencyExchange
     /// <inheritdoc />
     public ShopPaymentResult CheckFunds(Player buyer, ShopPrice price)
     {
-        return buyer.Money < price.Amount ? ShopPaymentResult.LackOfCurrency : ShopPaymentResult.Success;
+        return price.Amount < 0 || buyer.Money < price.Amount ? ShopPaymentResult.LackOfCurrency : ShopPaymentResult.Success;
     }
 
     /// <inheritdoc />
