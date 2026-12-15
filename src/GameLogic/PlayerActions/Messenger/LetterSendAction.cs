@@ -5,6 +5,7 @@
 namespace MUnique.OpenMU.GameLogic.PlayerActions.Messenger;
 
 using MUnique.OpenMU.GameLogic.Views;
+using MUnique.OpenMU.GameLogic.Views.Inventory;
 using MUnique.OpenMU.GameLogic.Views.Messenger;
 using MUnique.OpenMU.Interfaces;
 using MUnique.OpenMU.Persistence;
@@ -35,13 +36,14 @@ public class LetterSendAction
             return;
         }
 
-        if (player.SelectedCharacter is null)
+        if (player.SelectedCharacter?.Inventory is not { } inventory)
         {
             await player.InvokeViewPlugInAsync<ILetterSendResultPlugIn>(p => p.LetterSendResultAsync(LetterSendSuccess.TryAgain, letterId)).ConfigureAwait(false);
             return;
         }
 
-        if (!player.TryRemoveMoney(sendPrice))
+        var atomic = player.PersistenceContext as IAtomicLetterContext;
+        if (atomic is null && !player.TryRemoveMoney(sendPrice))
         {
             await player.InvokeViewPlugInAsync<ILetterSendResultPlugIn>(p => p.LetterSendResultAsync(LetterSendSuccess.NotEnoughMoney, letterId)).ConfigureAwait(false);
             return;
@@ -59,7 +61,19 @@ public class LetterSendAction
                 return;
             }
 
-            saved = await context.SaveChangesAsync().ConfigureAwait(false);
+            saved = atomic is null
+                ? await context.SaveChangesAsync().ConfigureAwait(false)
+                : await atomic.SavePaidLetterAsync(context, inventory, sendPrice).ConfigureAwait(false);
+            if (!saved && atomic is not null)
+            {
+                await player.InvokeViewPlugInAsync<ILetterSendResultPlugIn>(p => p.LetterSendResultAsync(LetterSendSuccess.NotEnoughMoney, letterId)).ConfigureAwait(false);
+                return;
+            }
+
+            if (saved && atomic is not null)
+            {
+                await player.InvokeViewPlugInAsync<IUpdateMoneyPlugIn>(p => p.UpdateMoneyAsync()).ConfigureAwait(false);
+            }
             if (!saved)
             {
                 throw new InvalidOperationException("Letter persistence reported no saved changes.");
@@ -74,7 +88,7 @@ public class LetterSendAction
         }
         finally
         {
-            if (!saved && !player.TryAddMoney(sendPrice))
+            if (atomic is null && !saved && !player.TryAddMoney(sendPrice))
             {
                 player.Logger.LogError("Could not restore the Zen fee after letter persistence failed.");
             }

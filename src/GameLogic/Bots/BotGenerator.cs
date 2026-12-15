@@ -212,7 +212,8 @@ internal sealed class BotGenerator
         foreach (var (loginName, accountId) in candidates)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var outcome = await this.TryDeleteBotAccountAsync(loginName, accountId, context, cancellationToken).ConfigureAwait(false);
+            using var deletionContext = this._gameContext.PersistenceContextProvider.CreateNewPlayerContext(this._gameContext.Configuration);
+            var outcome = await this.TryDeleteBotAccountAsync(loginName, accountId, deletionContext, cancellationToken).ConfigureAwait(false);
             if (outcome == BotAccountDeleteOutcome.Deleted)
             {
                 deleted++;
@@ -476,6 +477,11 @@ internal sealed class BotGenerator
         Account? account = null;
         try
         {
+            if (context is IConfigurationEditContext transaction)
+            {
+                await transaction.BeginConfigurationEditAsync(cancellationToken).ConfigureAwait(false);
+            }
+
             // Load the account again, this time with its whole graph: the paging query returns the
             // accounts untracked and without their characters, and deleting such a shallow account
             // leaves its item storages behind. A character's inventory is referenced by the character,
@@ -488,7 +494,8 @@ internal sealed class BotGenerator
             }
 
             if (!account.IsBot || account.IsTemplate || account.State != AccountState.Normal
-                || accountId == Guid.Empty || account.GetId() != accountId)
+                || accountId == Guid.Empty || account.GetId() != accountId
+                || account.Characters.Any(character => character.CharacterStatus == CharacterStatus.GameMaster))
             {
                 context.Detach(account);
                 return BotAccountDeleteOutcome.Failed;
@@ -511,8 +518,7 @@ internal sealed class BotGenerator
 
             // Save per account, so a single failure does not roll back the accounts already deleted.
             // Only counted after the save went through: an account whose save throws must not count as deleted.
-            await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-            if (!deleteQueued)
+            if (!deleteQueued || !await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false))
             {
                 // Not silent: a bot account which survives the purge is spawned again right after it.
                 this._logger.LogWarning("Bot account '{LoginName}' could not be deleted.", loginName);
