@@ -61,8 +61,9 @@ internal sealed class MiniGamePlayerRegistry
     /// <param name="player">The player which tries to enter.</param>
     /// <param name="areEquippedItemsAllowedAsync">A function which checks if the equipped items of the player are allowed.</param>
     /// <param name="allowEnterWhilePlaying">Whether entering is also allowed while the game is already running, e.g. to rejoin an ongoing event. It's evaluated while holding the entering lock and must return immediately, without awaiting or locking.</param>
+    /// <param name="entranceFee">The Zen fee to collect before adding the player.</param>
     /// <returns>A value indicating whether entering had success.</returns>
-    public async ValueTask<EnterResult> TryEnterAsync(Player player, Func<Player, ValueTask<bool>> areEquippedItemsAllowedAsync, Func<bool>? allowEnterWhilePlaying = null)
+    public async ValueTask<EnterResult> TryEnterAsync(Player player, Func<Player, ValueTask<bool>> areEquippedItemsAllowedAsync, Func<bool>? allowEnterWhilePlaying = null, int entranceFee = 0)
     {
         using (await this._lock.WriterLockAsync().ConfigureAwait(false))
         {
@@ -80,6 +81,16 @@ internal sealed class MiniGamePlayerRegistry
             if (!await areEquippedItemsAllowedAsync(player).ConfigureAwait(false))
             {
                 return EnterResult.Failed;
+            }
+
+            if (this._players.Contains(player))
+            {
+                return EnterResult.Failed;
+            }
+
+            if (entranceFee != 0 && !player.TryRemoveMoney(entranceFee))
+            {
+                return EnterResult.NotEnoughMoney;
             }
 
             this._players.Add(player);

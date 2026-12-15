@@ -4,7 +4,13 @@
 
 namespace MUnique.OpenMU.Tests;
 
+using System.Threading;
+using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
+using MUnique.OpenMU.DataModel.Configuration;
+using MUnique.OpenMU.GameLogic;
 using MUnique.OpenMU.GameLogic.Bots;
+using MUnique.OpenMU.Persistence;
 
 /// <summary>
 /// Tests how the bot population is split over the game servers of a deployment
@@ -60,7 +66,7 @@ public class BotServerPartitionTest
     public void EveryAccountIsAnimatedExactlyOnce(int requestedAccounts)
     {
         // Deliberately uneven capacities, so the rounding of the shares is exercised.
-        List<(byte ServerId, int Capacity)> capacities = [(0, 37), (1, 90), (2, 113)];
+        List<(byte ServerId, int Capacity)> capacities = [(0, 37), (1, 90), (2, 113), (3, 43)];
         var partitions = capacities
             .Select(server => BotServerPartition.Split(capacities, server.ServerId, requestedAccounts))
             .ToList();
@@ -152,4 +158,45 @@ public class BotServerPartitionTest
         Assert.That(assigned, Is.EqualTo(60));
         Assert.That(BotServerPartition.Split(capacities, 0, 60).Partition.AccountCount, Is.EqualTo(60));
     }
+
+    /// <summary>Invalid server capacity data never gives a real server permission to manage bots.</summary>
+    [TestCase("missing")]
+    [TestCase("unreadable")]
+    [TestCase("no-capacity")]
+    [TestCase("unknown-server")]
+    [TestCase("duplicate")]
+    public async Task GameServerFailsClosedAsync(string scenario)
+    {
+        var provider = new Mock<IPersistenceContextProvider>();
+        var context = new Mock<IConfigurationContext>();
+        var gameServer = new Mock<IGameServerContext>();
+        gameServer.SetupGet(server => server.Id).Returns((byte)1);
+        gameServer.SetupGet(server => server.PersistenceContextProvider).Returns(provider.Object);
+        provider.Setup(p => p.CreateNewConfigurationContext()).Returns(context.Object);
+        var setup = context.Setup(c => c.GetAsync<GameServerDefinition>(It.IsAny<CancellationToken>()));
+        if (scenario == "unreadable")
+        {
+            setup.Throws(new InvalidOperationException("Configuration unavailable"));
+        }
+        else
+        {
+            var definitions = scenario switch
+            {
+                "no-capacity" => new[] { Definition(1, 0) },
+                "unknown-server" => new[] { Definition(2, 200) },
+                "duplicate" => new[] { Definition(1, 200), Definition(1, 100) },
+                _ => Array.Empty<GameServerDefinition>(),
+            };
+            setup.Returns(new ValueTask<IEnumerable<GameServerDefinition>>(definitions));
+        }
+
+        var partition = await BotServerPartition.CreateAsync(gameServer.Object, new BotConfiguration { NumberOfAccounts = 100 }, NullLogger.Instance).ConfigureAwait(false);
+        Assert.That(partition.AccountCount, Is.Zero);
+        Assert.That(partition.IsGenerator, Is.False);
+        Assert.That(partition.Owns(1), Is.False);
+    }
+
+    private static GameServerDefinition Definition(byte id, short maximumPlayers)
+        => new() { ServerID = id, ServerConfiguration = new GameServerConfiguration { MaximumPlayers = maximumPlayers } };
+
 }

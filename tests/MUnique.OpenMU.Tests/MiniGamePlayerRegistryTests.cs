@@ -118,6 +118,45 @@ public class MiniGamePlayerRegistryTests
         Assert.That(result, Is.EqualTo(EnterResult.NotOpen));
     }
 
+    /// <summary>A rejected fee does not add the player or debit their balance.</summary>
+    [TestCase(-1)]
+    [TestCase(int.MinValue)]
+    [TestCase(101)]
+    [TestCase(int.MaxValue)]
+    public async Task RejectedFeeDoesNotRegisterPlayerAsync(int fee)
+    {
+        var registry = new MiniGamePlayerRegistry(this.CreateDefinition());
+        using var player = await PlayerTestHelper.CreatePlayerAsync().ConfigureAwait(false);
+        player.Money = 100;
+        var result = await registry.TryEnterAsync(player, _ => ValueTask.FromResult(true), entranceFee: fee).ConfigureAwait(false);
+        Assert.That(result, Is.EqualTo(EnterResult.NotEnoughMoney));
+        Assert.That(player.Money, Is.EqualTo(100));
+        Assert.That(await registry.GetSnapshotAsync().ConfigureAwait(false), Is.Empty);
+    }
+
+    /// <summary>Overlapping attempts for the same player collect the registration fee once.</summary>
+    [Test]
+    public async Task ConcurrentRegistrationCollectsFeeOnceAsync()
+    {
+        var registry = new MiniGamePlayerRegistry(new MiniGameDefinition { MaximumPlayerCount = 2 });
+        using var player = await PlayerTestHelper.CreatePlayerAsync().ConfigureAwait(false);
+        var entered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        player.Money = 100;
+        var first = registry.TryEnterAsync(player, _ =>
+        {
+            entered.SetResult(true);
+            return new ValueTask<bool>(release.Task);
+        }, entranceFee: 50).AsTask();
+        await entered.Task.ConfigureAwait(false);
+        var second = registry.TryEnterAsync(player, _ => ValueTask.FromResult(true), entranceFee: 50).AsTask();
+        release.SetResult(true);
+        var results = await Task.WhenAll(first, second).ConfigureAwait(false);
+        Assert.That(results, Is.EquivalentTo(new[] { EnterResult.Success, EnterResult.Failed }));
+        Assert.That(player.Money, Is.EqualTo(50));
+        Assert.That(await registry.GetSnapshotAsync().ConfigureAwait(false), Has.Count.EqualTo(1));
+    }
+
     private static Player CreatePlayer()
     {
         var contextMock = new Mock<IGameContext>();

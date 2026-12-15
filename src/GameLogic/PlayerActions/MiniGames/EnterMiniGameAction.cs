@@ -1,4 +1,4 @@
-﻿// <copyright file="EnterMiniGameAction.cs" company="MUnique">
+// <copyright file="EnterMiniGameAction.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -119,14 +119,9 @@ public class EnterMiniGameAction
         // entering player out of its party below, losing the knowledge of who was going to follow.
         var partyBots = Bots.BotMiniGameHandler.SnapshotPartyBots(player);
 
-        var enterResult = await miniGame.TryEnterAsync(player).ConfigureAwait(false);
+        var enterResult = await miniGame.TryEnterAsync(player, entranceFee).ConfigureAwait(false);
         if (enterResult == EnterResult.Success)
         {
-            if (entranceFee > 0)
-            {
-                player.TryRemoveMoney(entranceFee);
-            }
-
             await this.ConsumeTicketItemAsync(ticketItem, player).ConfigureAwait(false);
 
             if (!miniGameDefinition.AllowParty && player.Party is { } party)
@@ -245,7 +240,7 @@ public class EnterMiniGameAction
 
     private bool CheckEntranceFee(MiniGameDefinition miniGameDefinition, Player player, out int entranceFee)
     {
-        entranceFee = Math.Max(miniGameDefinition.EntranceFee, 0);
-        return entranceFee <= player.Money;
+        entranceFee = miniGameDefinition.EntranceFee;
+        return entranceFee >= 0 && entranceFee <= player.Money;
     }
 }

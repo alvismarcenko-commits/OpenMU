@@ -66,11 +66,18 @@ internal sealed class BotServerPartition
         var requestedAccounts = Math.Max(configuration.NumberOfAccounts, 0);
         var charactersPerAccount = configuration.GetEffectiveCharactersPerAccount();
         var capacities = await GetAccountCapacitiesAsync(gameContext, configuration, charactersPerAccount, logger).ConfigureAwait(false);
-        if (gameContext is not IGameServerContext serverContext || capacities.Count == 0)
+        if (gameContext is not IGameServerContext serverContext)
         {
-            // A deployment we cannot split (no server definitions readable, or a context which is not a
-            // game server, e.g. in tests): behave exactly like before - this server animates everything.
+            // Standalone contexts retain their local fixture population.
             return new BotServerPartition(1, requestedAccounts, true);
+        }
+
+        if (!capacities.Any(entry => entry.ServerId == serverContext.Id)
+            || !capacities.Any(entry => entry.Capacity > 0)
+            || capacities.Select(entry => entry.ServerId).Distinct().Count() != capacities.Count)
+        {
+            logger.LogWarning("Cannot determine a valid bot partition for server {ServerId}; no bots will be spawned, generated or deleted.", serverContext.Id);
+            return new BotServerPartition(1, 0, false);
         }
 
         var (partition, assignedAccounts) = Split(capacities, serverContext.Id, requestedAccounts);
@@ -183,12 +190,12 @@ internal sealed class BotServerPartition
                 .OrderBy(definition => definition.ServerID)
                 .Select(definition => (
                     definition.ServerID,
-                    Capacity: (definition.ServerConfiguration?.MaximumPlayers ?? 0) * capacityPercent / 100 / charactersPerAccount))
+                    Capacity: Math.Max((int)(definition.ServerConfiguration?.MaximumPlayers ?? 0), 0) * capacityPercent / 100 / charactersPerAccount))
                 .ToList();
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Could not read the game server definitions; this server animates the whole bot population.");
+            logger.LogError(ex, "Could not read the game server definitions for bot partitioning.");
             return [];
         }
     }

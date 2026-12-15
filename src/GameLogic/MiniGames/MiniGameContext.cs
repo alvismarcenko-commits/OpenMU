@@ -1,4 +1,4 @@
-﻿// <copyright file="MiniGameContext.cs" company="MUnique">
+// <copyright file="MiniGameContext.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -221,9 +221,16 @@ public class MiniGameContext : AsyncDisposable, IEventStateProvider
     /// </summary>
     /// <param name="player">The player that tries to enter.</param>
     /// <returns>A value indicating whether entering had success.</returns>
-    public async ValueTask<EnterResult> TryEnterAsync(Player player)
+    public ValueTask<EnterResult> TryEnterAsync(Player player)
+        => this.TryEnterAsync(player, 0);
+
+    /// <summary>Attempts to register the player and collect the Zen fee.</summary>
+    /// <param name="player">The entering player.</param>
+    /// <param name="entranceFee">The Zen fee to collect before registration.</param>
+    /// <returns>The entry result.</returns>
+    internal async ValueTask<EnterResult> TryEnterAsync(Player player, int entranceFee)
     {
-        var result = await this._players.TryEnterAsync(player, this.AreEquippedItemsAllowedAsync, () => this.AllowEnterWhilePlaying).ConfigureAwait(false);
+        var result = await this._players.TryEnterAsync(player, this.AreEquippedItemsAllowedAsync, () => this.AllowEnterWhilePlaying, entranceFee).ConfigureAwait(false);
         if (result != EnterResult.Success)
         {
             return result;
