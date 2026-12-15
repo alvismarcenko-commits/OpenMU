@@ -1,11 +1,18 @@
-﻿@using MUnique.OpenMU.Interfaces
+@using MUnique.OpenMU.Interfaces
 @using System.ComponentModel
 
 @implements IDisposable
 
 <tr class="info">
     <td colspan="5">
-        <span>@MUnique.OpenMU.Web.AdminPanel.Properties.Resources.TotalPlayers: @this.GetPlayerCount()</span>
+        @{
+            var population = MUnique.OpenMU.Web.AdminPanel.Services.ServerStatistics.GetPopulation(this.Servers);
+        }
+        <span>@MUnique.OpenMU.Web.AdminPanel.Properties.Resources.TotalPlayers: @(population?.Humans.ToString() ?? "UNKNOWN")</span>
+        @if (population is not null)
+        {
+            <span> · Bots: @population.Bots · Offline attack: @population.OfflineHumans</span>
+        }
     </td>
 </tr>
 
@@ -50,11 +57,5 @@
         
     }
 
-    private int GetPlayerCount()
-    {
-        return this.Servers?
-            .Where(s => s.Id < 0x10000
-                    && s.ServerState != ServerState.Timeout)
-            .Sum(s => s.CurrentConnections) ?? 0;
-    }
+
 }

@@ -8,7 +8,7 @@
         <small class="text-body-secondary">@string.Format(Resources.DashboardSampleInterval, (int)OnlinePlayerHistory.SampleInterval.TotalMinutes)</small>
     </div>
     <div class="card-body">
-        @if (OnlinePlayerChart.Create(this.History.GetSamples(), DateTime.UtcNow) is { } chart)
+        @if (OnlinePlayerChart.Create(this.GetHumanSamples(), DateTime.UtcNow) is { } chart)
         {
             <svg class="online-chart" role="img" aria-label="@string.Format(Resources.DashboardOnlineHistoryDescription, chart.Current, chart.Peak, chart.Low)"
                  viewBox="0 0 @OnlinePlayerChart.Width @OnlinePlayerChart.Height" preserveAspectRatio="none">
@@ -41,6 +41,18 @@
 </section>
 
 @code {
+    private IReadOnlyList<OnlinePlayerSample> GetHumanSamples()
+    {
+        var samples = this.History.GetSamples();
+        if (samples.Count == 0 || samples[^1].Population is null)
+        {
+            return [];
+        }
+
+        return samples.Reverse().TakeWhile(sample => sample.Population is not null).Reverse()
+            .Select(sample => sample with { PlayerCount = sample.Population!.Humans }).ToArray();
+    }
+
     /// <summary>
     /// Gets or sets the history of the online players.
     /// </summary>

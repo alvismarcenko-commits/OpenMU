@@ -9,6 +9,8 @@ namespace MUnique.OpenMU.GameLogic;
 /// </summary>
 public static class PlayerMoneyExtensions
 {
+    private static readonly object InventoryZenLock = new();
+
     /// <summary>
     /// Tries to remove the money from the player inventory.
     /// </summary>
@@ -17,14 +19,34 @@ public static class PlayerMoneyExtensions
     /// <returns><c>True</c>, if the player inventory had enough money to remove; Otherwise, <c>false</c>.</returns>
     public static bool TryRemoveMoney(this Player player, int value)
     {
-        var balance = player.Money;
-        if (value < 0 || balance < value)
+        lock (InventoryZenLock)
         {
-            return false;
-        }
+            var balance = player.Money;
+            if (value < 0 || balance < value || (value != 0 && player.SelectedCharacter?.Inventory is null))
+            {
+                return false;
+            }
 
-        player.Money = balance - value;
-        return true;
+            player.Money = balance - value;
+            return true;
+        }
+    }
+
+    /// <summary>Collects the same fee from both players, or leaves both balances alone.</summary>
+    internal static bool TryRemoveMoneyFromBoth(Player first, Player second, int fee)
+    {
+        lock (InventoryZenLock)
+        {
+            if (ReferenceEquals(first, second) || fee < 0 || first.Money < fee || second.Money < fee
+                || (fee != 0 && (first.SelectedCharacter?.Inventory is null || second.SelectedCharacter?.Inventory is null)))
+            {
+                return false;
+            }
+
+            first.Money -= fee;
+            second.Money -= fee;
+            return true;
+        }
     }
 
     /// <summary>
@@ -35,15 +57,18 @@ public static class PlayerMoneyExtensions
     /// <returns><c>True</c>, if the player inventory had space to add money; Otherwise, <c>false</c>.</returns>
     public static bool TryAddMoney(this Player player, int value)
     {
-        var balance = (long)player.Money + value;
-        var maximum = player.GameContext?.Configuration?.MaximumInventoryMoney ?? int.MaxValue;
-        if (balance < 0 || balance > maximum)
+        lock (InventoryZenLock)
         {
-            return false;
-        }
+            var balance = (long)player.Money + value;
+            var maximum = player.GameContext?.Configuration?.MaximumInventoryMoney ?? int.MaxValue;
+            if (balance < 0 || balance > maximum)
+            {
+                return false;
+            }
 
-        player.Money = (int)balance;
-        return true;
+            player.Money = (int)balance;
+            return true;
+        }
     }
 
     /// <summary>

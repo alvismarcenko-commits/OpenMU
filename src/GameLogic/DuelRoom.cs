@@ -1,4 +1,4 @@
-﻿// <copyright file="DuelRoom.cs" company="MUnique">
+// <copyright file="DuelRoom.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -63,8 +63,13 @@ public sealed class DuelRoom : AsyncDisposable
     private CancellationTokenSource? _cts = new();
     private byte _scoreRequester;
     private byte _scoreOpponent;
+    private int _responseClaimed;
     private int _maximumScore;
     private int _maximumSpectators;
+
+    /// <summary>Allows only one response to this room's invitation.</summary>
+    internal bool TryClaimResponse()
+        => this.State == DuelState.DuelRequested && Interlocked.CompareExchange(ref this._responseClaimed, 1, 0) == 0;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="DuelRoom" /> class.

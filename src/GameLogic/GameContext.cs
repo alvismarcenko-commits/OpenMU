@@ -1,4 +1,4 @@
-﻿// <copyright file="GameContext.cs" company="MUnique">
+// <copyright file="GameContext.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -9,7 +9,9 @@ using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using System.Globalization;
 using System.Threading;
+using MUnique.OpenMU.GameLogic.Bots;
 using MUnique.OpenMU.GameLogic.MiniGames;
+using MUnique.OpenMU.GameLogic.Offline;
 using MUnique.OpenMU.GameLogic.MiniGames.Kanturu;
 using MUnique.OpenMU.GameLogic.PlugIns;
 using MUnique.OpenMU.GameLogic.Views;
@@ -52,6 +54,7 @@ public class GameContext : AsyncDisposable, IGameContext
     /// Keeps the list of all players.
     /// </summary>
     private readonly List<Player> _playerList = new();
+    private volatile PlayerPopulation _population = new(0, 0, 0);
 
     private readonly IDisposable _configChangeHandlerRegistration;
 
@@ -182,6 +185,9 @@ public class GameContext : AsyncDisposable, IGameContext
     /// <inheritdoc />
     public int PlayerCount => this._playerList.Count;
 
+    /// <summary>Gets the classified session counts from a single snapshot.</summary>
+    public PlayerPopulation Population => this._population;
+
     /// <summary>
     /// Gets a value indicating whether the periodic tasks of this context have been stopped,
     /// e.g. because the hosting server is shutting down. Once stopped, <see cref="ExecutePeriodicTasks"/>
@@ -291,6 +297,7 @@ public class GameContext : AsyncDisposable, IGameContext
         using (await this._playerListLock.WriterLockAsync().ConfigureAwait(false))
         {
             this._playerList.Add(player);
+            this.UpdatePopulation(player, 1);
         }
 
         PlayerCounter.Add(1);
@@ -318,6 +325,10 @@ public class GameContext : AsyncDisposable, IGameContext
         using (await this._playerListLock.WriterLockAsync().ConfigureAwait(false))
         {
             removed = this._playerList.Remove(player);
+            if (removed)
+            {
+                this.UpdatePopulation(player, -1);
+            }
         }
 
         if (!removed)
@@ -534,5 +545,16 @@ public class GameContext : AsyncDisposable, IGameContext
     {
         this.PlayersByCharacterName.TryRemove(player.SelectedCharacter!.Name, out _);
         return ValueTask.CompletedTask;
+    }
+
+    private void UpdatePopulation(Player player, int delta)
+    {
+        var current = this._population;
+        this._population = player switch
+        {
+            BotPlayer => current with { Bots = current.Bots + delta },
+            OfflinePlayer => current with { OfflineHumans = current.OfflineHumans + delta },
+            _ => current with { Humans = current.Humans + delta },
+        };
     }
 }

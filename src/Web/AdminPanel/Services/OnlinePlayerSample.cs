@@ -9,4 +9,5 @@ namespace MUnique.OpenMU.Web.AdminPanel.Services;
 /// </summary>
 /// <param name="Timestamp">The point in time (UTC) when the sample was taken.</param>
 /// <param name="PlayerCount">The number of online players.</param>
-public sealed record OnlinePlayerSample(DateTime Timestamp, int PlayerCount);
+/// <param name="Population">The classified population when known.</param>
+public sealed record OnlinePlayerSample(DateTime Timestamp, int PlayerCount, MUnique.OpenMU.GameLogic.PlayerPopulation? Population = null);

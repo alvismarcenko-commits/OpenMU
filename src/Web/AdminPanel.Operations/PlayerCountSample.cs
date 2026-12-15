@@ -7,4 +7,7 @@ namespace MUnique.OpenMU.Web.AdminPanel.Operations;
 /// <summary>A sample of the online player count.</summary>
 /// <param name="Timestamp">The timestamp.</param>
 /// <param name="PlayerCount">The playercount.</param>
-public sealed record PlayerCountSample(DateTime Timestamp, int PlayerCount);
+/// <param name="Humans">Connected humans, if known.</param>
+/// <param name="Bots">Native bots, if known.</param>
+/// <param name="OfflineHumans">Offline human sessions, if known.</param>
+public sealed record PlayerCountSample(DateTime Timestamp, int PlayerCount, int? Humans = null, int? Bots = null, int? OfflineHumans = null);

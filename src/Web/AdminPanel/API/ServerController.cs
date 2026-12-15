@@ -1,4 +1,4 @@
-﻿// <copyright file="ServerController.cs" company="MUnique">
+// <copyright file="ServerController.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -8,6 +8,8 @@ namespace MUnique.OpenMU.Web.AdminPanel.API
     using Microsoft.AspNetCore.Authorization;
     using Microsoft.AspNetCore.Mvc;
     using MUnique.OpenMU.GameLogic;
+    using MUnique.OpenMU.GameLogic.Offline;
+    using MUnique.OpenMU.Web.AdminPanel.Services;
     using MUnique.OpenMU.GameServer;
     using MUnique.OpenMU.Interfaces;
     using MUnique.OpenMU.Persistence;
@@ -73,7 +75,7 @@ namespace MUnique.OpenMU.Web.AdminPanel.API
             foreach (var server in this._gameServers.Values.OfType<GameServer>())
             {
                 var players = await server.Context.GetPlayersAsync().ConfigureAwait(false);
-                if (players.Any(p => p.Account?.LoginName == accountName))
+                if (players.Any(p => p is not OfflinePlayer && p.Account?.LoginName == accountName))
                 {
                     isOnline = true;
                     break;
@@ -91,19 +93,24 @@ namespace MUnique.OpenMU.Web.AdminPanel.API
         public async Task<IActionResult> ServerStateAsync()
         {
             var list = new List<string>();
-            var sum = 0;
-            foreach (var server in this._gameServers.Values.OfType<GameServer>())
+            var population = ServerStatistics.GetPopulation(this._gameServers.Values);
+            if (population is not null)
             {
-                var players = await server.Context.GetPlayersAsync().ConfigureAwait(false);
-                list.AddRange(players.Select(player => player.GetName()));
-                sum += server.Context.PlayerCount;
+                foreach (var server in this._gameServers.Values.OfType<GameServer>())
+                {
+                    var players = await server.Context.GetPlayersAsync().ConfigureAwait(false);
+                    list.AddRange(players.Where(player => player is not OfflinePlayer).Select(player => player.GetName()));
+                }
             }
 
             var item = new
             {
                 state = "Online",
-                players = sum,
-                playersList = list,
+                players = population?.Humans,
+                bots = population?.Bots,
+                offlineHumans = population?.OfflineHumans,
+                populationStatus = population is null ? "UNKNOWN" : "KNOWN",
+                playersList = population is null ? null : list,
             };
 
             return this.Ok(JsonSerializer.Serialize(item));

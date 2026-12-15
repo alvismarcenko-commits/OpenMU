@@ -1,4 +1,4 @@
-﻿// <copyright file="DuelActions.cs" company="MUnique">
+// <copyright file="DuelActions.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -69,7 +69,7 @@ public class DuelActions
             return;
         }
 
-        if (duelRoom != target.DuelRoom || duelRoom.Requester != target)
+        if (duelRoom != target.DuelRoom || duelRoom.Requester != target || duelRoom.Opponent != player || !duelRoom.TryClaimResponse())
         {
             player.Logger.LogWarning($"Player {player.Name} sent duel response, but the duel contexts didn't match.");
             return;
@@ -109,10 +109,12 @@ public class DuelActions
             return;
         }
 
-        // we risk that the money is not sufficient anymore,
-        // but we don't care anymore if it fails.
-        player.TryRemoveMoney(duelConfig.EntranceFee);
-        target.TryRemoveMoney(duelConfig.EntranceFee);
+        if (!PlayerMoneyExtensions.TryRemoveMoneyFromBoth(player, target, duelConfig.EntranceFee))
+        {
+            await duelRoom.ResetAndDisposeAsync(DuelStartResult.FailedByNotEnoughMoney).ConfigureAwait(false);
+            return;
+        }
+
         duelRoom.State = DuelState.DuelAccepted;
 
         await duelRoom.Requester.WarpToAsync(duelArea.FirstPlayerGate).ConfigureAwait(false);

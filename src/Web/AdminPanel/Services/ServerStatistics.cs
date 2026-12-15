@@ -4,6 +4,8 @@
 
 namespace MUnique.OpenMU.Web.AdminPanel.Services;
 
+using MUnique.OpenMU.GameLogic;
+using MUnique.OpenMU.GameServer;
 using MUnique.OpenMU.Interfaces;
 
 /// <summary>
@@ -45,5 +47,25 @@ public static class ServerStatistics
         }
 
         return (int)Math.Min(capacity, int.MaxValue);
+    }
+
+    /// <summary>Returns classified counts when each game server can be observed.</summary>
+    /// <param name="servers">The managed servers.</param>
+    /// <returns>The counts, or null when the population is unknown.</returns>
+    public static PlayerPopulation? GetPopulation(IEnumerable<IManageableServer> servers)
+    {
+        var gameServers = servers.Where(server => server.Type == ServerType.GameServer).ToArray();
+        if (gameServers.Length == 0 || gameServers.Any(server => server is not GameServer || server.ServerState != ServerState.Started))
+        {
+            return null;
+        }
+
+        var populations = gameServers.Cast<GameServer>().Select(server => server.Population).ToArray();
+        if (populations.Any(p => p is null))
+        {
+            return null;
+        }
+
+        return new(populations.Sum(p => p!.Humans), populations.Sum(p => p!.Bots), populations.Sum(p => p!.OfflineHumans));
     }
 }

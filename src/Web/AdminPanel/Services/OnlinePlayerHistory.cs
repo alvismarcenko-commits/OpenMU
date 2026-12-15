@@ -88,7 +88,7 @@ public sealed class OnlinePlayerHistory : BackgroundService
     internal void TakeSample()
     {
         var now = this._timeProvider.GetUtcNow().UtcDateTime;
-        var sample = new OnlinePlayerSample(now, ServerStatistics.GetOnlinePlayerCount(this._serverProvider.Servers));
+        var sample = new OnlinePlayerSample(now, ServerStatistics.GetOnlinePlayerCount(this._serverProvider.Servers), ServerStatistics.GetPopulation(this._serverProvider.Servers));
         lock (this._syncRoot)
         {
             this._samples.Enqueue(sample);

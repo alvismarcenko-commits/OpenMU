@@ -1,4 +1,4 @@
-﻿@page "/"
+@page "/"
 
 @using MUnique.OpenMU.DataModel
 @using MUnique.OpenMU.Interfaces
@@ -14,8 +14,12 @@
 <div class="dashboard">
     <div class="dashboard-grid dashboard-statistics">
         <StatisticCard Title="@Resources.DashboardPlayersOnline" Icon="oi-people">
-            <Value>@ServerStatistics.GetOnlinePlayerCount(this._servers).ToString("N0")</Value>
+            <Value>@(ServerStatistics.GetPopulation(this._servers)?.Humans.ToString("N0") ?? "UNKNOWN")</Value>
             <ChildContent>
+                @if (ServerStatistics.GetPopulation(this._servers) is { } population)
+                {
+                    <div>Bots: @population.Bots · Offline attack: @population.OfflineHumans</div>
+                }
                 @if (ServerStatistics.GetPlayerCapacity(this._servers) is { } capacity)
                 {
                     @string.Format(Resources.DashboardPlayerCapacity, capacity.ToString("N0"))

@@ -1,4 +1,4 @@
-﻿// <copyright file="LetterSendAction.cs" company="MUnique">
+// <copyright file="LetterSendAction.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -41,23 +41,29 @@ public class LetterSendAction
             return;
         }
 
-        LetterHeader? letter;
+        if (!player.TryRemoveMoney(sendPrice))
+        {
+            await player.InvokeViewPlugInAsync<ILetterSendResultPlugIn>(p => p.LetterSendResultAsync(LetterSendSuccess.NotEnoughMoney, letterId)).ConfigureAwait(false);
+            return;
+        }
+
+        LetterHeader letter;
+        var saved = false;
         try
         {
-            using (var context = player.GameContext.PersistenceContextProvider.CreateNewPlayerContext(player.GameContext.Configuration))
+            using var context = player.GameContext.PersistenceContextProvider.CreateNewPlayerContext(player.GameContext.Configuration);
+            letter = this.CreateLetter(context, player, receiver, message, title, rotation, animation);
+            if (!await context.CanSaveLetterAsync(letter).ConfigureAwait(false))
             {
-                letter = this.CreateLetter(context, player, receiver, message, title, rotation, animation);
-                if (!await context.CanSaveLetterAsync(letter).ConfigureAwait(false))
-                {
-                    await player.InvokeViewPlugInAsync<ILetterSendResultPlugIn>(p => p.LetterSendResultAsync(LetterSendSuccess.ReceiverNotExists, letterId)).ConfigureAwait(false);
-                    return;
-                }
-
-                await context.SaveChangesAsync().ConfigureAwait(false);
+                await player.InvokeViewPlugInAsync<ILetterSendResultPlugIn>(p => p.LetterSendResultAsync(LetterSendSuccess.ReceiverNotExists, letterId)).ConfigureAwait(false);
+                return;
             }
 
-            await player.InvokeViewPlugInAsync<ILetterSendResultPlugIn>(p => p.LetterSendResultAsync(LetterSendSuccess.Success, letterId)).ConfigureAwait(false);
-            player.TryRemoveMoney(sendPrice);
+            saved = await context.SaveChangesAsync().ConfigureAwait(false);
+            if (!saved)
+            {
+                throw new InvalidOperationException("Letter persistence reported no saved changes.");
+            }
         }
         catch (Exception ex)
         {
@@ -66,6 +72,15 @@ public class LetterSendAction
             await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.ErrorDuringSendingLetter)).ConfigureAwait(false);
             return;
         }
+        finally
+        {
+            if (!saved && !player.TryAddMoney(sendPrice))
+            {
+                player.Logger.LogError("Could not restore the Zen fee after letter persistence failed.");
+            }
+        }
+
+        await player.InvokeViewPlugInAsync<ILetterSendResultPlugIn>(p => p.LetterSendResultAsync(LetterSendSuccess.Success, letterId)).ConfigureAwait(false);
 
         // Try to forward it to the player, if he is online
         if (player.GameContext is IGameServerContext gameServerContext)

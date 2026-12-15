@@ -76,4 +76,23 @@ public class ServerStatisticsTests
 
         Assert.That(ServerStatistics.GetPlayerCapacity(servers), Is.Null);
     }
+
+    /// <summary>A remote game server can report capacity without reporting who occupies it.</summary>
+    [Test]
+    public async Task OpaquePopulationIsUnknownInStatusAsync()
+    {
+        var remote = new Moq.Mock<IGameServer>();
+        remote.SetupGet(s => s.Type).Returns(ServerType.GameServer);
+        remote.SetupGet(s => s.ServerState).Returns(ServerState.Started);
+        remote.SetupGet(s => s.CurrentConnections).Returns(17);
+        var servers = new Dictionary<int, IGameServer> { [1] = remote.Object };
+        var controller = new MUnique.OpenMU.Web.AdminPanel.API.ServerController(servers, null!);
+        var response = (Microsoft.AspNetCore.Mvc.OkObjectResult)await controller.ServerStateAsync().ConfigureAwait(false);
+        using var json = System.Text.Json.JsonDocument.Parse((string)response.Value!);
+        Assert.That(json.RootElement.GetProperty("populationStatus").GetString(), Is.EqualTo("UNKNOWN"));
+        Assert.That(json.RootElement.GetProperty("players").ValueKind, Is.EqualTo(System.Text.Json.JsonValueKind.Null));
+        Assert.That(json.RootElement.GetProperty("bots").ValueKind, Is.EqualTo(System.Text.Json.JsonValueKind.Null));
+        Assert.That(json.RootElement.GetProperty("offlineHumans").ValueKind, Is.EqualTo(System.Text.Json.JsonValueKind.Null));
+        Assert.That(ServerStatistics.GetOnlinePlayerCount(servers.Values), Is.EqualTo(17));
+    }
 }

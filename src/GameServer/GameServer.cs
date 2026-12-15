@@ -1,4 +1,4 @@
-﻿// <copyright file="GameServer.cs" company="MUnique">
+// <copyright file="GameServer.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -115,6 +115,9 @@ public sealed partial class GameServer : IGameServer, IDisposable, IAsyncDisposa
     /// Gets the server context.
     /// </summary>
     public IGameServerContext Context => this._gameContext;
+
+    /// <summary>Gets the classified population of this local game server.</summary>
+    public PlayerPopulation? Population => (this._gameContext as GameContext)?.Population;
 
     /// <inheritdoc/>
     public ServerState ServerState
