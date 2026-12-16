@@ -8,7 +8,18 @@
         <small class="text-body-secondary">@string.Format(Resources.DashboardSampleInterval, (int)OnlinePlayerHistory.SampleInterval.TotalMinutes)</small>
     </div>
     <div class="card-body">
-        @if (OnlinePlayerChart.Create(this.GetHumanSamples(), DateTime.UtcNow) is { } chart)
+        @{
+            var samples = this.History.GetSamples();
+            var latest = samples.LastOrDefault();
+        }
+        @if (latest is { Population: { } population })
+        {
+            <p class="text-body-secondary mb-2">
+                <time datetime="@latest.Timestamp.ToString("O")">@latest.Timestamp.ToString("u")</time>
+                · @Resources.DashboardCurrent: @population.Humans · Bots: @population.Bots · Offline attack: @population.OfflineHumans
+            </p>
+        }
+        @if (OnlinePlayerChart.Create(GetHumanSamples(samples), DateTime.UtcNow) is { } chart)
         {
             <svg class="online-chart" role="img" aria-label="@string.Format(Resources.DashboardOnlineHistoryDescription, chart.Current, chart.Peak, chart.Low)"
                  viewBox="0 0 @OnlinePlayerChart.Width @OnlinePlayerChart.Height" preserveAspectRatio="none">
@@ -33,7 +44,7 @@
                 <span>@Resources.DashboardLow <strong class="text-body">@chart.Low</strong></span>
             </div>
         }
-        else
+        else if (latest?.Population is null)
         {
             <p class="text-body-secondary mb-0">@Resources.DashboardCollectingData</p>
         }
@@ -41,9 +52,8 @@
 </section>
 
 @code {
-    private IReadOnlyList<OnlinePlayerSample> GetHumanSamples()
+    private static IReadOnlyList<OnlinePlayerSample> GetHumanSamples(IReadOnlyList<OnlinePlayerSample> samples)
     {
-        var samples = this.History.GetSamples();
         if (samples.Count == 0 || samples[^1].Population is null)
         {
             return [];
