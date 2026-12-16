@@ -1126,4 +1126,45 @@ Extensões de inventário: {18}</value>
   <data name="MapIsNotActive" xml:space="preserve">
     <value>Este mapa não está disponível.</value>
   </data>
+  <data name="PrestigeGrandResetCompleted" xml:space="preserve"><value>Grand Reset concluído. Nível 1, Reset 0. Você ganhou 100 APP.</value></data>
+  <data name="PrestigeLegacyReviewRequired" xml:space="preserve"><value>Este personagem precisa de uma revisão dos bônus antigos de Grand Reset antes de reiniciar. Seu progresso permanece igual.</value></data>
+  <data name="GrandResetUnavailable" xml:space="preserve"><value>Grand Reset indisponível. Use /resetinfo para consultar o requisito do seu Realm.</value></data>
+  <data name="GrandResetCompleted" xml:space="preserve"><value>Grand Reset concluído! Total: {0}. Bônus permanente para distribuir: {1} pontos.</value></data>
+  <data name="AetherBotHelp" xml:space="preserve"><value>AetherMU: /aether rules | /aether events | /aether hunt | /resetinfo</value></data>
+  <data name="AetherBotRules" xml:space="preserve"><value>Jogue limpo. Trapaças, roubo de contas e assédio são proibidos. Regras: aethermu.eu</value></data>
+  <data name="AetherBotEvents" xml:space="preserve"><value>Próximos eventos (UTC): Invasão Dourada {0} | Caça ao Tesouro {1}</value></data>
+  <data name="AetherBotWelcome" xml:space="preserve"><value>Boas-vindas ao AetherMU Europe — Eternal Kingdom. Digite /aether para obter ajuda.</value></data>
+  <data name="AetherGoldenCountdown" xml:space="preserve"><value>A Invasão Dourada começa em {0} min.</value></data>
+  <data name="AetherTreasureStarted" xml:space="preserve"><value>Caça ao Tesouro: encontre a Joia do Caos em {0}.</value></data>
+  <data name="AetherTreasureEnded" xml:space="preserve"><value>A Caça ao Tesouro terminou.</value></data>
+  <data name="PrestigeGrandResetBalance" xml:space="preserve"><value>Saldo de APP após o Grand Reset: {0}</value></data>
+  <data name="PrestigeGrandResetProgress" xml:space="preserve"><value>Grand Reset ({0}): {1}/{2} resets. Recompensa: 100 APP.</value></data>
+  <data name="PrestigeGrandResetDisabled" xml:space="preserve"><value>O Grand Reset está desativado neste servidor.</value></data>
+  <data name="AetherTreasureHint" xml:space="preserve"><value>Caça ao Tesouro: procure a Joia do Caos em {0}.</value></data>
+  <data name="AetherTreasureClaimed" xml:space="preserve"><value>O tesouro já foi recolhido.</value></data>
+  <data name="AetherTreasureInactive" xml:space="preserve"><value>Não há nenhuma Caça ao Tesouro ativa.</value></data>
+  <data name="AetherTreasureRewardSaved" xml:space="preserve"><value>Caça ao Tesouro: sua Joia do Caos foi salva.</value></data>
+  <data name="PrestigeCharacterBalance" xml:space="preserve"><value>Prestígio ({0}): {1} Grand Resets, {2} APP.</value></data>
+  <data name="PrestigeBalanceUnavailable" xml:space="preserve"><value>O saldo de prestígio está indisponível para este personagem.</value></data>
+  <data name="BuildPresetHelp" xml:space="preserve"><value>Espaços de build: /build save 1 ou /build apply 1 (espaços de 1 a 3).</value></data>
+  <data name="BuildPresetUnavailable" xml:space="preserve"><value>As builds salvas estão indisponíveis aqui. Use uma zona segura, fora de combate ou negociação.</value></data>
+  <data name="BuildPresetSaved" xml:space="preserve"><value>Build salva no espaço {0}.</value></data>
+  <data name="BuildPresetDoesNotFit" xml:space="preserve"><value>Para aplicar esta build, a classe e os atributos precisam ser compatíveis e deve haver pontos livres suficientes.</value></data>
+  <data name="BuildPresetApplied" xml:space="preserve"><value>Build aplicada do espaço {0}.</value></data>
+  <data name="AetherBossStarted" xml:space="preserve"><value>Caça ao chefe: {0} apareceu em {1} ({2}, {3}).</value></data>
+  <data name="AetherBossDefeated" xml:space="preserve"><value>{1} derrotou {0}. O vencedor tem dois minutos para recolher a recompensa.</value></data>
+  <data name="AetherBossEnded" xml:space="preserve"><value>A caça ao chefe terminou.</value></data>
+  <data name="AetherBossRewardSaved" xml:space="preserve"><value>Caça ao chefe: {0} foi salvo no seu inventário.</value></data>
+  <data name="AetherUiPrestige" xml:space="preserve"><value>Prestígio Aether</value></data>
+  <data name="AetherUiPrestigeSnapshot" xml:space="preserve"><value>{0} | Nível {1}\nReset {2}/{3} | GR {4}\nAPP {5}\nSelecione Atualizar para ver os dados atuais.</value></data>
+  <data name="AetherUiPrestigeUnavailable" xml:space="preserve"><value>O prestígio está indisponível para este personagem.</value></data>
+  <data name="AetherUiAction" xml:space="preserve"><value>Ação</value></data>
+  <data name="AetherUiGrandReset" xml:space="preserve"><value>Grand Reset</value></data>
+  <data name="AetherUiGrandResetDetails" xml:space="preserve"><value>100 APP. Nível 1, Reset 0. Mantém seus itens. Selecione Confirmar para continuar.</value></data>
+  <data name="AetherUiBuildSave" xml:space="preserve"><value>Build: salvar</value></data>
+  <data name="AetherUiBuildApply" xml:space="preserve"><value>Build: aplicar</value></data>
+  <data name="AetherUiBuildDetails" xml:space="preserve"><value>Use um espaço de 1 a 3 em uma zona segura. Aplicar a build usa pontos normais de atributos.</value></data>
+  <data name="AetherUiSlot" xml:space="preserve"><value>Espaço</value></data>
+  <data name="AetherUiHunt" xml:space="preserve"><value>Caça ao Tesouro</value></data>
+  <data name="AetherUiEvents" xml:space="preserve"><value>Agenda de eventos</value></data>
 </root>
