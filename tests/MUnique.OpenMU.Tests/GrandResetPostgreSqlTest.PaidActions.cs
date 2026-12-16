@@ -64,6 +64,47 @@ public partial class GrandResetPostgreSqlTest
         }
     }
 
+    /// <summary>The same persistent operation key cannot create a second debit with sufficient Zen.</summary>
+    [Test]
+    public async Task PaidLetterOperationKeyRejectsSecondDebitAsync()
+    {
+        var senderId = await this.SeedAsync(0).ConfigureAwait(false);
+        var receiverId = await this.SeedAsync(0).ConfigureAwait(false);
+        var operationId = Guid.NewGuid();
+        var nextOperationId = Guid.NewGuid();
+        await using var context = this.CreateContext();
+        var sender = await LoadAsync(context, senderId).ConfigureAwait(false);
+        sender.RawInventory.Money = 240;
+        await context.SaveChangesAsync().ConfigureAwait(false);
+
+        using var persistence = CreatePersistence(context);
+        var atomic = (IAtomicLetterContext)persistence;
+        await using var acceptedContext = this.CreateContext();
+        using var accepted = CreatePersistence(acceptedContext);
+        PrepareLetter(accepted, receiverId, "operation-key", operationId);
+        Assert.That(await atomic.SavePaidLetterAsync(accepted, sender.RawInventory, 60).ConfigureAwait(false), Is.True);
+
+        await using var retryContext = this.CreateContext();
+        var retrySender = await LoadAsync(retryContext, senderId).ConfigureAwait(false);
+        using var retryPersistence = CreatePersistence(retryContext);
+        var retryAtomic = (IAtomicLetterContext)retryPersistence;
+        await using var duplicateContext = this.CreateContext();
+        using var duplicate = CreatePersistence(duplicateContext);
+        PrepareLetter(duplicate, receiverId, "operation-key", operationId);
+        Assert.ThrowsAsync<DbUpdateException>(async () =>
+            await retryAtomic.SavePaidLetterAsync(duplicate, retrySender.RawInventory, 60).ConfigureAwait(false));
+        Assert.That(retrySender.RawInventory.Money, Is.EqualTo(180));
+
+        await using var nextContext = this.CreateContext();
+        using var next = CreatePersistence(nextContext);
+        PrepareLetter(next, receiverId, "operation-key", nextOperationId);
+        Assert.That(await atomic.SavePaidLetterAsync(next, sender.RawInventory, 60).ConfigureAwait(false), Is.True);
+
+        await using var stored = this.CreateContext();
+        Assert.That((await LoadAsync(stored, senderId).ConfigureAwait(false)).RawInventory.Money, Is.EqualTo(120));
+        Assert.That(await stored.Set<LetterBody>().CountAsync(body => body.HeaderId == operationId || body.HeaderId == nextOperationId).ConfigureAwait(false), Is.EqualTo(2));
+    }
+
     /// <summary>Serializable deletion rejects an identity changed in another transaction.</summary>
     [Test]
     public async Task StaleBotDeletePreservesHumanAccountAsync()
@@ -98,9 +139,11 @@ public partial class GrandResetPostgreSqlTest
     }
 
 
-    private static LetterHeader PrepareLetter(IPlayerContext staging, Guid receiverId, string subject)
+    private static LetterHeader PrepareLetter(IPlayerContext staging, Guid receiverId, string subject, Guid? operationId = null)
     {
-        var header = (LetterHeader)staging.CreateNew<Interfaces.LetterHeader>();
+        var header = operationId is { } id
+            ? (LetterHeader)staging.CreateNewWithId(typeof(Interfaces.LetterHeader), id)
+            : (LetterHeader)staging.CreateNew<Interfaces.LetterHeader>();
         header.ReceiverId = receiverId;
         header.SenderName = "synthetic";
         header.ReceiverName = "synthetic";

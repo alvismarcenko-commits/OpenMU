@@ -4,17 +4,23 @@
 
 namespace MUnique.OpenMU.GameLogic.PlayerActions.Messenger;
 
+using System.Buffers.Binary;
+using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
 using MUnique.OpenMU.GameLogic.Views;
 using MUnique.OpenMU.GameLogic.Views.Inventory;
 using MUnique.OpenMU.GameLogic.Views.Messenger;
 using MUnique.OpenMU.Interfaces;
 using MUnique.OpenMU.Persistence;
+using Nito.AsyncEx;
 
 /// <summary>
 /// Action to send a letter to another player.
 /// </summary>
 public class LetterSendAction
 {
+    private static readonly ConditionalWeakTable<Player, LetterSession> Sessions = new();
+
     /// <summary>
     /// Sends the letter.
     /// </summary>
@@ -28,17 +34,27 @@ public class LetterSendAction
     public async ValueTask SendLetterAsync(Player player, string receiver, string message, string title, byte rotation, byte animation, uint letterId)
     {
         using var loggerScope = player.Logger.BeginScope(this.GetType());
+        if (player.SelectedCharacter is not { Inventory: { } inventory } character)
+        {
+            await player.InvokeViewPlugInAsync<ILetterSendResultPlugIn>(p => p.LetterSendResultAsync(LetterSendSuccess.TryAgain, letterId)).ConfigureAwait(false);
+            return;
+        }
+
+        // The wire identifier belongs to this client session. A new login may reuse it.
+        var session = Sessions.GetValue(player, static _ => new LetterSession());
+        using var requestLock = await session.Gate.LockAsync().ConfigureAwait(false);
+        var operation = (character.Name, letterId);
+        if (session.Completed.Contains(operation))
+        {
+            await player.InvokeViewPlugInAsync<ILetterSendResultPlugIn>(p => p.LetterSendResultAsync(LetterSendSuccess.Success, letterId)).ConfigureAwait(false);
+            return;
+        }
+
         var sendPrice = player.GameContext.Configuration.LetterSendPrice;
         if (sendPrice < 0 || player.Money < sendPrice)
         {
             await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.NotEnoughMoneyToSendLetter)).ConfigureAwait(false);
             await player.InvokeViewPlugInAsync<ILetterSendResultPlugIn>(p => p.LetterSendResultAsync(LetterSendSuccess.NotEnoughMoney, letterId)).ConfigureAwait(false);
-            return;
-        }
-
-        if (player.SelectedCharacter?.Inventory is not { } inventory)
-        {
-            await player.InvokeViewPlugInAsync<ILetterSendResultPlugIn>(p => p.LetterSendResultAsync(LetterSendSuccess.TryAgain, letterId)).ConfigureAwait(false);
             return;
         }
 
@@ -54,7 +70,11 @@ public class LetterSendAction
         try
         {
             using var context = player.GameContext.PersistenceContextProvider.CreateNewPlayerContext(player.GameContext.Configuration);
-            letter = this.CreateLetter(context, player, receiver, message, title, rotation, animation);
+            var operationId = atomic is not null && character is Persistence.IIdentifiable persistentCharacter
+                ? CreateOperationId(session.Id, persistentCharacter.Id, letterId)
+                : (Guid?)null;
+            letter = this.CreateLetter(context, player, receiver, message, title, rotation, animation, operationId);
+
             if (!await context.CanSaveLetterAsync(letter).ConfigureAwait(false))
             {
                 await player.InvokeViewPlugInAsync<ILetterSendResultPlugIn>(p => p.LetterSendResultAsync(LetterSendSuccess.ReceiverNotExists, letterId)).ConfigureAwait(false);
@@ -68,6 +88,11 @@ public class LetterSendAction
             {
                 await player.InvokeViewPlugInAsync<ILetterSendResultPlugIn>(p => p.LetterSendResultAsync(LetterSendSuccess.NotEnoughMoney, letterId)).ConfigureAwait(false);
                 return;
+            }
+
+            if (saved)
+            {
+                session.Completed.Add(operation);
             }
 
             if (saved && atomic is not null)
@@ -106,9 +131,22 @@ public class LetterSendAction
         }
     }
 
-    private LetterHeader CreateLetter(IContext context, Player player, string receiver, string message, string title, byte rotation, byte animation)
+    private static Guid CreateOperationId(Guid sessionId, Guid senderId, uint letterId)
     {
-        var letterHeader = context.CreateNew<LetterHeader>();
+        Span<byte> identity = stackalloc byte[36];
+        sessionId.TryWriteBytes(identity);
+        senderId.TryWriteBytes(identity[16..]);
+        BinaryPrimitives.WriteUInt32LittleEndian(identity[32..], letterId);
+        Span<byte> hash = stackalloc byte[32];
+        SHA256.HashData(identity, hash);
+        return new Guid(hash[..16]);
+    }
+
+    private LetterHeader CreateLetter(IContext context, Player player, string receiver, string message, string title, byte rotation, byte animation, Guid? operationId)
+    {
+        var letterHeader = operationId is { } id
+            ? (LetterHeader)context.CreateNewWithId(typeof(LetterHeader), id)
+            : context.CreateNew<LetterHeader>();
         letterHeader.LetterDate = DateTime.UtcNow;
         letterHeader.SenderName = player.SelectedCharacter!.Name;
         letterHeader.ReceiverName = receiver;
@@ -123,5 +161,14 @@ public class LetterSendAction
         letterBody.Rotation = rotation;
         letterBody.Animation = animation;
         return letterHeader;
+    }
+
+    private sealed class LetterSession
+    {
+        public Guid Id { get; } = Guid.NewGuid();
+
+        public AsyncLock Gate { get; } = new();
+
+        public HashSet<(string? Character, uint LetterId)> Completed { get; } = new();
     }
 }

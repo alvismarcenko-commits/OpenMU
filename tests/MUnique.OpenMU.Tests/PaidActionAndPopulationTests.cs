@@ -38,6 +38,25 @@ public class PaidActionAndPopulationTests
         Assert.That(player.Money, Is.EqualTo(40));
     }
 
+    /// <summary>Repeated operation IDs are charged once even when there is Zen for every send.</summary>
+    [Test]
+    public async Task LetterRetransmissionDoesNotChargeAgainAsync()
+    {
+        using var player = await PlayerTestHelper.CreatePlayerAsync().ConfigureAwait(false);
+        player.GameContext.Configuration.LetterSendPrice = 60;
+        player.Money = 240;
+        var action = new LetterSendAction();
+        await action.SendLetterAsync(player, "recipient", "hello", "subject", 0, 0, 51).ConfigureAwait(false);
+        await action.SendLetterAsync(player, "recipient", "hello", "subject", 0, 0, 51).ConfigureAwait(false);
+        Assert.That(player.Money, Is.EqualTo(180));
+
+        await action.SendLetterAsync(player, "recipient", "hello", "subject", 0, 0, 52).ConfigureAwait(false);
+        using var context = player.GameContext.PersistenceContextProvider.CreateNewPlayerContext(player.GameContext.Configuration);
+        var letters = await context.GetAsync<LetterHeader>().ConfigureAwait(false);
+        Assert.That(letters.Count(), Is.EqualTo(2));
+        Assert.That(player.Money, Is.EqualTo(120));
+    }
+
     /// <summary>One response owns the invitation, and paired debits do not partially charge a player.</summary>
     [Test]
     public async Task DuelResponseAndFeeAreCollectedOnceAsync()
