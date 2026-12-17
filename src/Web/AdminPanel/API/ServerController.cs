@@ -8,6 +8,7 @@ namespace MUnique.OpenMU.Web.AdminPanel.API
     using Microsoft.AspNetCore.Authorization;
     using Microsoft.AspNetCore.Mvc;
     using MUnique.OpenMU.GameLogic;
+    using MUnique.OpenMU.GameLogic.Bots;
     using MUnique.OpenMU.GameLogic.Offline;
     using MUnique.OpenMU.Web.AdminPanel.Services;
     using MUnique.OpenMU.GameServer;
@@ -90,7 +91,7 @@ namespace MUnique.OpenMU.Web.AdminPanel.API
         /// </summary>
         [HttpGet]
         [Route("status")]
-        public async Task<IActionResult> ServerStateAsync()
+        public Task<IActionResult> ServerStateAsync()
         {
             var list = new List<string>();
             var population = ServerStatistics.GetPopulation(this._gameServers.Values);
@@ -98,8 +99,13 @@ namespace MUnique.OpenMU.Web.AdminPanel.API
             {
                 foreach (var server in this._gameServers.Values.OfType<GameServer>())
                 {
-                    var players = await server.Context.GetPlayersAsync().ConfigureAwait(false);
-                    list.AddRange(players.Where(player => player is not OfflinePlayer).Select(player => player.GetName()));
+                    if (server.Context is GameContext context)
+                    {
+                        list.AddRange(context.PlayersByCharacterName.Values
+                            .Where(player => player is not (BotPlayer or OfflinePlayer))
+                            .Select(player => player.Name)
+                            .Where(name => !string.IsNullOrEmpty(name)));
+                    }
                 }
             }
 
@@ -109,11 +115,13 @@ namespace MUnique.OpenMU.Web.AdminPanel.API
                 players = population?.Humans,
                 bots = population?.Bots,
                 offlineHumans = population?.OfflineHumans,
+                waitingHumans = population?.WaitingHumans,
+                connections = population?.Connections ?? ServerStatistics.GetOnlinePlayerCount(this._gameServers.Values),
                 populationStatus = population is null ? "UNKNOWN" : "KNOWN",
                 playersList = population is null ? null : list,
             };
 
-            return this.Ok(JsonSerializer.Serialize(item));
+            return Task.FromResult<IActionResult>(this.Ok(JsonSerializer.Serialize(item)));
         }
     }
 }

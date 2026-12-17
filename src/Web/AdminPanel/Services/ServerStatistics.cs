@@ -66,6 +66,6 @@ public static class ServerStatistics
             return null;
         }
 
-        return new(populations.Sum(p => p!.Humans), populations.Sum(p => p!.Bots), populations.Sum(p => p!.OfflineHumans));
+        return new(populations.Sum(p => p!.Humans), populations.Sum(p => p!.Bots), populations.Sum(p => p!.OfflineHumans), populations.Sum(p => p!.WaitingHumans));
     }
 }

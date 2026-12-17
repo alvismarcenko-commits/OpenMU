@@ -93,6 +93,8 @@ public class ServerStatisticsTests
         Assert.That(json.RootElement.GetProperty("players").ValueKind, Is.EqualTo(System.Text.Json.JsonValueKind.Null));
         Assert.That(json.RootElement.GetProperty("bots").ValueKind, Is.EqualTo(System.Text.Json.JsonValueKind.Null));
         Assert.That(json.RootElement.GetProperty("offlineHumans").ValueKind, Is.EqualTo(System.Text.Json.JsonValueKind.Null));
+        Assert.That(json.RootElement.GetProperty("waitingHumans").ValueKind, Is.EqualTo(System.Text.Json.JsonValueKind.Null));
+        Assert.That(json.RootElement.GetProperty("connections").GetInt32(), Is.EqualTo(17));
         Assert.That(ServerStatistics.GetOnlinePlayerCount(servers.Values), Is.EqualTo(17));
     }
 }

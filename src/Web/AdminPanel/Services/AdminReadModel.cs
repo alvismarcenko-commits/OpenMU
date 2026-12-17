@@ -12,7 +12,7 @@ using MUnique.OpenMU.Web.AdminPanel.Operations;
 public sealed class AdminReadModel(ConfigurationSearchIndexCache search, OnlinePlayerHistory history, DataUpdateService updates) : IAdminReadModel
 {
     /// <inheritdoc />
-    public IReadOnlyList<PlayerCountSample> PlayerHistory => history.GetSamples().Select(s => new PlayerCountSample(s.Timestamp, s.PlayerCount, s.Population?.Humans, s.Population?.Bots, s.Population?.OfflineHumans)).ToArray();
+    public IReadOnlyList<PlayerCountSample> PlayerHistory => history.GetSamples().Select(s => new PlayerCountSample(s.Timestamp, s.PlayerCount, s.Population?.Humans, s.Population?.Bots, s.Population?.OfflineHumans, s.Population?.WaitingHumans)).ToArray();
 
     /// <inheritdoc />
     public async ValueTask<IReadOnlyList<ConfigurationSearchHit>> SearchConfigurationAsync(string text, CancellationToken cancellationToken)

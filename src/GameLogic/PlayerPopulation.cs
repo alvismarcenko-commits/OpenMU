@@ -4,8 +4,13 @@
 
 namespace MUnique.OpenMU.GameLogic;
 
-/// <summary>A snapshot of the three player session populations.</summary>
-/// <param name="Humans">Connected human sessions.</param>
+/// <summary>A snapshot of the sessions which use a server slot.</summary>
+/// <param name="Humans">Human sessions in the game world.</param>
 /// <param name="Bots">Native bot sessions.</param>
 /// <param name="OfflineHumans">Human-run offline attack sessions.</param>
-public sealed record PlayerPopulation(int Humans, int Bots, int OfflineHumans);
+/// <param name="WaitingHumans">Human connections which have yet to enter the world.</param>
+public sealed record PlayerPopulation(int Humans, int Bots, int OfflineHumans, int WaitingHumans = 0)
+{
+    /// <summary>Gets the total number of occupied slots.</summary>
+    public int Connections => this.Humans + this.Bots + this.OfflineHumans + this.WaitingHumans;
+}

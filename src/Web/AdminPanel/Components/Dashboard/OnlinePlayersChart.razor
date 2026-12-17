@@ -16,7 +16,7 @@
         {
             <p class="text-body-secondary mb-2">
                 <time datetime="@latest.Timestamp.ToString("O")">@latest.Timestamp.ToString("u")</time>
-                · @Resources.DashboardCurrent: @population.Humans · Bots: @population.Bots · Offline attack: @population.OfflineHumans
+                · @Resources.DashboardCurrent: @population.Humans · Bots: @population.Bots · Offline attack: @population.OfflineHumans · Waiting: @population.WaitingHumans
             </p>
         }
         @if (OnlinePlayerChart.Create(GetHumanSamples(samples), DateTime.UtcNow) is { } chart)

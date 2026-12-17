@@ -90,19 +90,31 @@ public class PaidActionAndPopulationTests
         var context = (GameContext)GameContextTestHelper.CreateGameContext();
         await using var bot = new BotPlayer(context);
         await using var offline = new OfflinePlayer(context);
-        using var human = new Player(context);
+        using var human = await PlayerTestHelper.CreatePlayerAsync(context).ConfigureAwait(false);
+        using var waiting = new Player(context);
+        var character = human.SelectedCharacter!;
+        character.Name = "Population";
+        await human.SetSelectedCharacterAsync(null).ConfigureAwait(false);
         await context.AddPlayerAsync(human).ConfigureAwait(false);
         await context.AddPlayerAsync(bot).ConfigureAwait(false);
         await context.AddPlayerAsync(offline).ConfigureAwait(false);
+        await context.AddPlayerAsync(waiting).ConfigureAwait(false);
 
-        Assert.That(context.Population, Is.EqualTo(new PlayerPopulation(1, 1, 1)));
-        Assert.That(context.PlayerCount, Is.EqualTo(3));
+        Assert.That(context.Population, Is.EqualTo(new PlayerPopulation(0, 1, 1, 2)));
+        await human.SetSelectedCharacterAsync(character).ConfigureAwait(false);
+        Assert.That(context.Population, Is.EqualTo(new PlayerPopulation(1, 1, 1, 1)));
+        Assert.That(context.Population.Connections, Is.EqualTo(context.PlayerCount).And.EqualTo(4));
+        await human.SetSelectedCharacterAsync(null).ConfigureAwait(false);
+        Assert.That(context.Population, Is.EqualTo(new PlayerPopulation(0, 1, 1, 2)));
+        await human.SetSelectedCharacterAsync(character).ConfigureAwait(false);
+        Assert.That(context.Population, Is.EqualTo(new PlayerPopulation(1, 1, 1, 1)));
 
         await context.RemovePlayerAsync(bot).ConfigureAwait(false);
         await context.RemovePlayerAsync(bot).ConfigureAwait(false);
         await context.RemovePlayerAsync(human).ConfigureAwait(false);
-        Assert.That(context.Population, Is.EqualTo(new PlayerPopulation(0, 0, 1)));
-        Assert.That(context.PlayerCount, Is.EqualTo(1));
+        Assert.That(context.Population, Is.EqualTo(new PlayerPopulation(0, 0, 1, 1)));
+        Assert.That(context.PlayerCount, Is.EqualTo(2));
+        await context.RemovePlayerAsync(waiting).ConfigureAwait(false);
         await context.RemovePlayerAsync(offline).ConfigureAwait(false);
         Assert.That(context.Population, Is.EqualTo(new PlayerPopulation(0, 0, 0)));
     }

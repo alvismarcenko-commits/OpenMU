@@ -10,4 +10,5 @@ namespace MUnique.OpenMU.Web.AdminPanel.Operations;
 /// <param name="Humans">Connected humans, if known.</param>
 /// <param name="Bots">Native bots, if known.</param>
 /// <param name="OfflineHumans">Offline human sessions, if known.</param>
-public sealed record PlayerCountSample(DateTime Timestamp, int PlayerCount, int? Humans = null, int? Bots = null, int? OfflineHumans = null);
+/// <param name="WaitingHumans">Human connections which have yet to enter the world, if known.</param>
+public sealed record PlayerCountSample(DateTime Timestamp, int PlayerCount, int? Humans = null, int? Bots = null, int? OfflineHumans = null, int? WaitingHumans = null);

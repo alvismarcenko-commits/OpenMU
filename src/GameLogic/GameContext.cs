@@ -54,6 +54,7 @@ public class GameContext : AsyncDisposable, IGameContext
     /// Keeps the list of all players.
     /// </summary>
     private readonly List<Player> _playerList = new();
+    private readonly HashSet<Player> _humansInWorld = new(ReferenceEqualityComparer.Instance);
     private volatile PlayerPopulation _population = new(0, 0, 0);
 
     private readonly IDisposable _configChangeHandlerRegistration;
@@ -327,7 +328,7 @@ public class GameContext : AsyncDisposable, IGameContext
             removed = this._playerList.Remove(player);
             if (removed)
             {
-                this.UpdatePopulation(player, -1);
+                this.UpdatePopulation(player, -1, this._humansInWorld.Remove(player));
             }
         }
 
@@ -535,26 +536,46 @@ public class GameContext : AsyncDisposable, IGameContext
         }
     }
 
-    private ValueTask PlayerEnteredWorldAsync(Player player)
+    private async ValueTask PlayerEnteredWorldAsync(Player player)
     {
+        using var gate = await this._playerListLock.WriterLockAsync().ConfigureAwait(false);
+        if (!this._playerList.Contains(player))
+        {
+            return;
+        }
+
         this.PlayersByCharacterName.TryAdd(player.SelectedCharacter!.Name, player);
-        return ValueTask.CompletedTask;
+        if (player is not (BotPlayer or OfflinePlayer) && this._humansInWorld.Add(player))
+        {
+            this.MoveHumanPopulationToWorld(1);
+        }
     }
 
-    private ValueTask PlayerLeftWorldAsync(Player player)
+    private async ValueTask PlayerLeftWorldAsync(Player player)
     {
+        using var gate = await this._playerListLock.WriterLockAsync().ConfigureAwait(false);
         this.PlayersByCharacterName.TryRemove(player.SelectedCharacter!.Name, out _);
-        return ValueTask.CompletedTask;
+        if (this._humansInWorld.Remove(player))
+        {
+            this.MoveHumanPopulationToWorld(-1);
+        }
     }
 
-    private void UpdatePopulation(Player player, int delta)
+    private void MoveHumanPopulationToWorld(int delta)
+    {
+        var current = this._population;
+        this._population = current with { Humans = current.Humans + delta, WaitingHumans = current.WaitingHumans - delta };
+    }
+
+    private void UpdatePopulation(Player player, int delta, bool inWorld = false)
     {
         var current = this._population;
         this._population = player switch
         {
             BotPlayer => current with { Bots = current.Bots + delta },
             OfflinePlayer => current with { OfflineHumans = current.OfflineHumans + delta },
-            _ => current with { Humans = current.Humans + delta },
+            _ when inWorld => current with { Humans = current.Humans + delta },
+            _ => current with { WaitingHumans = current.WaitingHumans + delta },
         };
     }
 }

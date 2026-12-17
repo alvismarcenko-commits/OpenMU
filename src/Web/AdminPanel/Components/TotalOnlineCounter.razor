@@ -11,7 +11,7 @@
         <span>@MUnique.OpenMU.Web.AdminPanel.Properties.Resources.TotalPlayers: @(population?.Humans.ToString() ?? "UNKNOWN")</span>
         @if (population is not null)
         {
-            <span> · Bots: @population.Bots · Offline attack: @population.OfflineHumans</span>
+            <span> · Bots: @population.Bots · Offline attack: @population.OfflineHumans · Waiting: @population.WaitingHumans</span>
         }
     </td>
 </tr>

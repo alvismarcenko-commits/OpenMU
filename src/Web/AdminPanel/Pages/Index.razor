@@ -18,10 +18,11 @@
             <ChildContent>
                 @if (ServerStatistics.GetPopulation(this._servers) is { } population)
                 {
-                    <div>Bots: @population.Bots · Offline attack: @population.OfflineHumans</div>
+                    <div>Bots: @population.Bots · Offline attack: @population.OfflineHumans · Waiting: @population.WaitingHumans</div>
                 }
                 @if (ServerStatistics.GetPlayerCapacity(this._servers) is { } capacity)
                 {
+                    @ServerStatistics.GetOnlinePlayerCount(this._servers).ToString("N0")
                     @string.Format(Resources.DashboardPlayerCapacity, capacity.ToString("N0"))
                 }
             </ChildContent>
