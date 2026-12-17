@@ -22,8 +22,7 @@
                 }
                 @if (ServerStatistics.GetPlayerCapacity(this._servers) is { } capacity)
                 {
-                    @ServerStatistics.GetOnlinePlayerCount(this._servers).ToString("N0")
-                    @string.Format(Resources.DashboardPlayerCapacity, capacity.ToString("N0"))
+                    @(ServerStatistics.GetOnlinePlayerCount(this._servers).ToString("N0") + " " + string.Format(Resources.DashboardPlayerCapacity, capacity.ToString("N0")))
                 }
             </ChildContent>
         </StatisticCard>
