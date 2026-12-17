@@ -108,6 +108,7 @@ public class ReverseProxyAuthenticationTests
     {
         var user = await this.AddUserAsync("tester", AdminRoles.Administrator).ConfigureAwait(false);
         var principal = CreatePrincipal(user);
+        Assert.That((await this._service.AuthenticateAsync(principal).ConfigureAwait(false)).StatusCode, Is.EqualTo(StatusCodes.Status204NoContent));
         user.IsDisabled = true;
 
         var result = await this._service.AuthenticateAsync(principal).ConfigureAwait(false);
@@ -124,11 +125,27 @@ public class ReverseProxyAuthenticationTests
     {
         var user = await this.AddUserAsync("tester", AdminRoles.Administrator).ConfigureAwait(false);
         var principal = CreatePrincipal(user);
+        Assert.That((await this._service.AuthenticateAsync(principal).ConfigureAwait(false)).StatusCode, Is.EqualTo(StatusCodes.Status204NoContent));
         user.SecurityStamp = Guid.NewGuid().ToString();
 
         var result = await this._service.AuthenticateAsync(principal).ConfigureAwait(false);
 
         Assert.That(result.StatusCode, Is.EqualTo(StatusCodes.Status401Unauthorized));
+    }
+
+    /// <summary>Rejects both cached-user and setup access when the repository is unavailable.</summary>
+    [Test]
+    public async Task RepositoryFailureDoesNotGrantAccessAsync()
+    {
+        var user = await this.AddUserAsync("tester", AdminRoles.Administrator).ConfigureAwait(false);
+        var principal = CreatePrincipal(user);
+        Assert.That((await this._service.AuthenticateAsync(principal).ConfigureAwait(false)).StatusCode, Is.EqualTo(StatusCodes.Status204NoContent));
+        this._repository.FailReads = true;
+
+        var authenticated = await this._service.AuthenticateAsync(principal).ConfigureAwait(false);
+        var anonymous = await this._service.AuthenticateAsync(new ClaimsPrincipal(new ClaimsIdentity())).ConfigureAwait(false);
+        Assert.That(authenticated.StatusCode, Is.EqualTo(StatusCodes.Status401Unauthorized));
+        Assert.That(anonymous.StatusCode, Is.EqualTo(StatusCodes.Status401Unauthorized));
     }
 
     /// <summary>

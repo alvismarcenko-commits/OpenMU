@@ -34,8 +34,10 @@ internal class InMemoryAdminUserRepository : IAdminUserRepository
         this._detached = detached;
     }
 
+    internal bool FailReads { get; set; }
+
     /// <inheritdoc />
-    public ValueTask<bool> EnsureStorageAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult(true);
+    public ValueTask<bool> EnsureStorageAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult(!this.FailReads);
 
     /// <inheritdoc />
     public ValueTask<int> GetCountAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult(this._users.Count);
@@ -52,6 +54,11 @@ internal class InMemoryAdminUserRepository : IAdminUserRepository
     /// <inheritdoc />
     public async ValueTask<AdminUser?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
     {
+        if (this.FailReads)
+        {
+            throw new InvalidOperationException("Test repository unavailable.");
+        }
+
         await this.YieldIfDetachedAsync().ConfigureAwait(false);
         lock (this._lock)
         {

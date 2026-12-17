@@ -4,7 +4,6 @@
 
 namespace MUnique.OpenMU.Web.AdminPanel.Auth;
 
-using System.Collections.Concurrent;
 using System.Security.Claims;
 using System.Threading;
 using Microsoft.AspNetCore.Http;
@@ -23,20 +22,8 @@ using MUnique.OpenMU.Persistence.AdminAuth;
 /// </remarks>
 public class ReverseProxyAuthenticationService
 {
-    /// <summary>
-    /// The maximum number of remembered validations, to keep the memory bounded.
-    /// </summary>
-    private const int MaximumCachedValidations = 1000;
-
-    /// <summary>
-    /// The time for which a successful validation of a user is remembered. The proxy asks for every
-    /// single request, so without it, every request would hit the database.
-    /// </summary>
-    private static readonly TimeSpan ValidationCacheDuration = TimeSpan.FromMinutes(1);
-
     private readonly AdminUserAvailabilityService _userAvailability;
     private readonly AdminPrincipalValidator _principalValidator;
-    private readonly ConcurrentDictionary<(string UserId, string SecurityStamp), DateTime> _validUntil = new();
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ReverseProxyAuthenticationService"/> class.
@@ -123,12 +110,12 @@ public class ReverseProxyAuthenticationService
     /// <returns>The answer for the reverse proxy.</returns>
     public async ValueTask<ReverseProxyAuthenticationResult> AuthenticateAsync(ClaimsPrincipal principal, CancellationToken cancellationToken = default)
     {
-        if (!await this._userAvailability.AnyUserExistsAsync(cancellationToken).ConfigureAwait(false))
+        if (principal.Identity?.IsAuthenticated is not true && await this._userAvailability.IsSetupConfirmedAsync(cancellationToken).ConfigureAwait(false))
         {
             return new ReverseProxyAuthenticationResult(StatusCodes.Status204NoContent, SetupUserName, AdminRoles.Administrator);
         }
 
-        if (!await this.IsValidAsync(principal, cancellationToken).ConfigureAwait(false))
+        if (!await this._principalValidator.IsValidAsync(principal, cancellationToken).ConfigureAwait(false))
         {
             return new ReverseProxyAuthenticationResult(StatusCodes.Status401Unauthorized);
         }
@@ -154,36 +141,5 @@ public class ReverseProxyAuthenticationService
         }
 
         return principal.FindFirstValue(ClaimTypes.NameIdentifier) ?? string.Empty;
-    }
-
-    private async ValueTask<bool> IsValidAsync(ClaimsPrincipal principal, CancellationToken cancellationToken)
-    {
-        if (principal.Identity?.IsAuthenticated is not true
-            || principal.FindFirstValue(ClaimTypes.NameIdentifier) is not { } userId
-            || principal.FindFirstValue(AdminAuthenticationDefaults.SecurityStampClaimType) is not { } securityStamp)
-        {
-            return false;
-        }
-
-        var key = (userId, securityStamp);
-        var now = DateTime.UtcNow;
-        if (this._validUntil.TryGetValue(key, out var validUntil) && now < validUntil)
-        {
-            return true;
-        }
-
-        if (!await this._principalValidator.IsValidAsync(principal, cancellationToken).ConfigureAwait(false))
-        {
-            this._validUntil.TryRemove(key, out _);
-            return false;
-        }
-
-        if (this._validUntil.Count >= MaximumCachedValidations)
-        {
-            this._validUntil.Clear();
-        }
-
-        this._validUntil[key] = now.Add(ValidationCacheDuration);
-        return true;
     }
 }

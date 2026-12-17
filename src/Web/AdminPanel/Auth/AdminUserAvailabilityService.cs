@@ -132,6 +132,29 @@ public class AdminUserAvailabilityService
         }
     }
 
+    /// <summary>
+    /// Checks the current store for a confirmed empty installation before granting proxy setup access.
+    /// </summary>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>Whether setup access is available.</returns>
+    internal async ValueTask<bool> IsSetupConfirmedAsync(CancellationToken cancellationToken)
+    {
+        if (this._bootstrapUserProvider.User is not null)
+        {
+            return false;
+        }
+
+        try
+        {
+            return await this._repository.EnsureStorageAsync(cancellationToken).ConfigureAwait(false)
+                   && await this._repository.GetCountAsync(cancellationToken).ConfigureAwait(false) == 0;
+        }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            return false;
+        }
+    }
+
     private bool IsCheckDue(out bool knownAnswer)
     {
         lock (this._lock)

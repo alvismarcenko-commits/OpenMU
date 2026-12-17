@@ -76,8 +76,7 @@ public class AdminPrincipalValidator
         {
             this._logger.LogWarning(ex, "The authentication state of an admin panel user couldn't be revalidated.");
 
-            // Don't kick the user out just because the database hiccuped.
-            return true;
+            return false;
         }
     }
 }
