@@ -1,0 +1,3 @@
+-- PostgreSQL 17+. Run via psql -X -v ON_ERROR_STOP=1 --single-transaction -f.
+\ir marketplace-role-preflight.sql
+\ir marketplace-native-delivery-permissions-v29-staging.sql

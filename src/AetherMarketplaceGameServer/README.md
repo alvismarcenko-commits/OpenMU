@@ -119,8 +119,8 @@ No connection strings or enabled configurations are shipped.
 
 Migration dependencies through V5.10.28 must exist first. The isolated runner
 lists the precise order, then installs `marketplace-native-ownership-fix3.sql`,
-`marketplace-native-delivery-v51029-staging.sql`, and the separate
-`marketplace-native-delivery-permissions-v29-staging.sql`. Configure
+`marketplace-native-delivery-v51029-staging.sql`, and the guarded
+`marketplace-v29-install.psql`. Configure
 `native_realm_custody` with a dedicated native ItemStorage before listing.
 The old `transfer_reserved_native_item` gate is unchanged; this candidate does
 not enable that unsafe legacy entry point or snapshot-based recreation.
@@ -146,3 +146,14 @@ and removes only its own container. `-NoBuild` is valid only for unchanged sourc
 already built in Release. A fresh-context/recreated-service recovery test is not
 proof of recovery after an OS-level GameServer kill; practical client and process
 termination tests remain separate acceptance checks.
+
+### Marketplace role preflight (PostgreSQL 17+)
+
+Use psql -X -v ON_ERROR_STOP=1 --single-transaction -f with marketplace-v29-install.psql
+for a fresh V29 permission install, or marketplace-v30-upgrade.psql for V30 after V29.
+The historical V29 SQL remains unchanged. To validate an existing V29 installation
+without replaying its grants, run marketplace-role-preflight.sql alone with the same options.
+Set the transaction-local aether.marketplace_bridge_login setting before the guarded script
+when an explicitly approved dedicated bridge LOGIN is already a runtime member.
+The guard accepts the documented V30 runtime inheritance of the V29 runtime role.
+The function owner allows no memberships. Existing mismatches require operator review.

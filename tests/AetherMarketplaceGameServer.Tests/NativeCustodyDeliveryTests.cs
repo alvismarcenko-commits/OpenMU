@@ -200,6 +200,7 @@ public sealed partial class NativeCustodyDeliveryTests
             "marketplace-ac-wallet-fix3.sql", "marketplace-ac-atomic-settlement-v3-staging.sql",
             "marketplace-payment-proof-v1-staging.sql", "marketplace-ac-lifecycle-v51028-staging.sql",
             "marketplace-native-ownership-fix3.sql", "marketplace-native-delivery-v51029-staging.sql",
+            "marketplace-role-preflight.sql",
             "marketplace-native-delivery-permissions-v29-staging.sql",
             "marketplace-zen-native-v51030-staging.sql",
         };

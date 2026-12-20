@@ -29,8 +29,8 @@ before Zen activation; this candidate does not claim that topology is supported.
 ## SQL and roles
 
 After the verified V5.10.29 schema, apply
-`src/AetherMarketplaceGameServer/marketplace-zen-native-v51030-staging.sql`
-under an operator migration identity, in a transaction. It extends native proof
+`src/AetherMarketplaceGameServer/marketplace-v30-upgrade.psql`
+under an operator migration identity using psql -X -v ON_ERROR_STOP=1 --single-transaction -f. It extends native proof
 and custody guards for Zen and cancellation without enabling the legacy
 `PAYMENT_PROOF_NOT_IMPLEMENTED` entry point. Existing AC v4 accounting remains
 the authority; the new protected entry delegates to it.
