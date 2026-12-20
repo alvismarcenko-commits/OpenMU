@@ -5,6 +5,10 @@
 namespace AetherMarketplaceGameServer.Tests;
 
 using System.IO;
+using MUnique.OpenMU.GameLogic;
+using MUnique.OpenMU.Persistence;
+using Moq;
+using Npgsql;
 
 [TestFixture]
 public sealed class SiegePayoutOutboxTests
@@ -15,6 +19,53 @@ public sealed class SiegePayoutOutboxTests
     public void SettlementDatabaseIdentityMustMatch(string? native, string? settlement, bool expected)
     {
         Assert.That(NativeSiegeAlphaPayoutPlugIn.MatchesSettlementDatabase(native, settlement), Is.EqualTo(expected));
+    }
+
+    [Test]
+    public async Task IsolatedPostgreSqlMismatchDoesNotCallSettlementAsync()
+    {
+        var nativeDsn = Environment.GetEnvironmentVariable("AETHER_AUD07_NATIVE_DSN");
+        var settlementDsn = Environment.GetEnvironmentVariable("AETHER_AUD07_SETTLEMENT_DSN");
+        var expectedData = Environment.GetEnvironmentVariable("AETHER_AUD07_DATA");
+        if (nativeDsn is null || settlementDsn is null || expectedData is null)
+        {
+            Assert.Ignore("An explicitly guarded disposable PostgreSQL cluster is required.");
+        }
+
+        await using var native = new NpgsqlConnection(nativeDsn);
+        await using var settlement = new NpgsqlConnection(settlementDsn);
+        await native.OpenAsync();
+        await settlement.OpenAsync();
+        foreach (var connection in new[] { native, settlement })
+        {
+            await using var guard = new NpgsqlCommand(
+                "SELECT current_setting('data_directory') FROM pg_database WHERE datname=current_database() AND datname LIKE 'aether_gr_test_%' AND inet_server_addr()='127.0.0.1'::inet",
+                connection);
+            Assert.That(await guard.ExecuteScalarAsync(), Is.EqualTo(expectedData));
+        }
+
+        await using var read = new NpgsqlCommand(
+            "SELECT json_build_array(current_database(), inet_server_addr(), inet_server_port(), store_id)::text FROM aether_marketplace.native_delivery_store WHERE singleton",
+            native);
+        var identity = (string)(await read.ExecuteScalarAsync())!;
+        var context = new Mock<IPlayerContext>();
+        context.Setup(c => c.GetMarketplaceSettlementDatabaseAsync()).ReturnsAsync(identity);
+        var persistence = new Mock<IPersistenceContextProvider>();
+        persistence.Setup(p => p.CreateNewPlayerContext(It.IsAny<MUnique.OpenMU.DataModel.Configuration.GameConfiguration>()))
+            .Returns(context.Object);
+        var game = new Mock<IGameContext>();
+        game.SetupGet(g => g.PersistenceContextProvider).Returns(persistence.Object);
+        var payout = new SiegePayoutOutbox.PendingPayout(1, Guid.NewGuid(), Guid.NewGuid());
+
+        var denied = Assert.ThrowsAsync<NpgsqlException>(async () =>
+            await NativeSiegeAlphaPayoutPlugIn.SettleAsync(game.Object, settlementDsn!, "Evolution", Guid.NewGuid(), payout));
+        Assert.That(denied!.Message, Does.Contain("identities do not match"));
+        await using var rejectedCount = new NpgsqlCommand("SELECT count(*) FROM aether_marketplace.payout_witness", settlement);
+        Assert.That(await rejectedCount.ExecuteScalarAsync(), Is.EqualTo(0L));
+
+        await NativeSiegeAlphaPayoutPlugIn.SettleAsync(game.Object, nativeDsn!, "Origin", Guid.NewGuid(), payout);
+        await using var acceptedCount = new NpgsqlCommand("SELECT count(*) FROM aether_marketplace.payout_witness", native);
+        Assert.That(await acceptedCount.ExecuteScalarAsync(), Is.EqualTo(1L));
     }
 
     [Test]

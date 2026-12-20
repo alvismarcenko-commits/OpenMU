@@ -58,7 +58,7 @@ public sealed class NativeSiegeAlphaPayoutPlugIn : ICastleSiegeResultPersistence
         {
             var outbox = new SiegePayoutOutbox(binding.Directory, this._drainGate);
             await outbox.RecoverResultsAsync().ConfigureAwait(false);
-            await outbox.DrainAsync(payout => SettleAsync(gameContext, binding, payout)).ConfigureAwait(false);
+            await outbox.DrainAsync(payout => SettleAsync(gameContext, binding.Dsn, binding.Realm, binding.Nonce, payout)).ConfigureAwait(false);
         }
         catch (NpgsqlException exception)
         {
@@ -74,6 +74,33 @@ public sealed class NativeSiegeAlphaPayoutPlugIn : ICastleSiegeResultPersistence
     /// <returns>Whether both attest the same database.</returns>
     internal static bool MatchesSettlementDatabase(string? native, string? settlement)
         => !string.IsNullOrEmpty(native) && string.Equals(native, settlement, StringComparison.Ordinal);
+
+    /// <summary>Settles a pending result after matching the two database identities.</summary>
+    /// <param name="gameContext">The native game context.</param>
+    /// <param name="dsn">The restricted PostgreSQL settlement connection.</param>
+    /// <param name="realm">The configured Realm.</param>
+    /// <param name="nonce">The configured Realm binding.</param>
+    /// <param name="payout">The pending witnessed payout.</param>
+    internal static async Task SettleAsync(IGameContext gameContext, string dsn, string realm, Guid nonce, SiegePayoutOutbox.PendingPayout payout)
+    {
+        await using var connection = new NpgsqlConnection(dsn);
+        await connection.OpenAsync().ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        using var nativeContext = gameContext.PersistenceContextProvider.CreateNewPlayerContext(gameContext.Configuration);
+        var nativeDatabase = await nativeContext.GetMarketplaceSettlementDatabaseAsync().ConfigureAwait(false);
+        command.CommandText = "SELECT json_build_array(current_database(), inet_server_addr(), inet_server_port(), store_id)::text FROM aether_marketplace.native_delivery_store WHERE singleton";
+        if (!MatchesSettlementDatabase(nativeDatabase, await command.ExecuteScalarAsync().ConfigureAwait(false) as string))
+        {
+            throw new NpgsqlException("Native Siege and settlement database identities do not match.");
+        }
+
+        command.CommandText = "SELECT aether_marketplace.settle_siege_alpha_c(@realm,@nonce,@cycle,@winner,false)";
+        command.Parameters.AddWithValue("realm", realm);
+        command.Parameters.AddWithValue("nonce", nonce);
+        command.Parameters.AddWithValue("cycle", payout.Cycle);
+        command.Parameters.AddWithValue("winner", NpgsqlDbType.Uuid, (object?)payout.Winner ?? DBNull.Value);
+        await command.ExecuteScalarAsync().ConfigureAwait(false);
+    }
 
     private static Binding? GetBinding(IGameContext gameContext)
     {
@@ -101,27 +128,6 @@ public sealed class NativeSiegeAlphaPayoutPlugIn : ICastleSiegeResultPersistence
 
         // Binding-specific directories keep stale requests from following a Realm or DB change.
         return new Binding(settings.ConnectionString, realm, nonce, Path.Combine(directory, $"{realm}-{nonce:N}"));
-    }
-
-    private static async Task SettleAsync(IGameContext gameContext, Binding binding, SiegePayoutOutbox.PendingPayout payout)
-    {
-        await using var connection = new NpgsqlConnection(binding.Dsn);
-        await connection.OpenAsync().ConfigureAwait(false);
-        await using var command = connection.CreateCommand();
-        using var nativeContext = gameContext.PersistenceContextProvider.CreateNewPlayerContext(gameContext.Configuration);
-        var nativeDatabase = await nativeContext.GetMarketplaceSettlementDatabaseAsync().ConfigureAwait(false);
-        command.CommandText = "SELECT json_build_array(current_database(), inet_server_addr(), inet_server_port(), store_id)::text FROM aether_marketplace.native_delivery_store WHERE singleton";
-        if (!MatchesSettlementDatabase(nativeDatabase, await command.ExecuteScalarAsync().ConfigureAwait(false) as string))
-        {
-            throw new NpgsqlException("Native Siege and settlement database identities do not match.");
-        }
-
-        command.CommandText = "SELECT aether_marketplace.settle_siege_alpha_c(@realm,@nonce,@cycle,@winner,false)";
-        command.Parameters.AddWithValue("realm", binding.Realm);
-        command.Parameters.AddWithValue("nonce", binding.Nonce);
-        command.Parameters.AddWithValue("cycle", payout.Cycle);
-        command.Parameters.AddWithValue("winner", NpgsqlDbType.Uuid, (object?)payout.Winner ?? DBNull.Value);
-        await command.ExecuteScalarAsync().ConfigureAwait(false);
     }
 
     private sealed record Binding(string Dsn, string Realm, Guid Nonce, string Directory);
