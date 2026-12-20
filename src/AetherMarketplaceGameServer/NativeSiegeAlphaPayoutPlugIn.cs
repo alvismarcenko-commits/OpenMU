@@ -58,7 +58,7 @@ public sealed class NativeSiegeAlphaPayoutPlugIn : ICastleSiegeResultPersistence
         {
             var outbox = new SiegePayoutOutbox(binding.Directory, this._drainGate);
             await outbox.RecoverResultsAsync().ConfigureAwait(false);
-            await outbox.DrainAsync(payout => SettleAsync(binding, payout)).ConfigureAwait(false);
+            await outbox.DrainAsync(payout => SettleAsync(gameContext, binding, payout)).ConfigureAwait(false);
         }
         catch (NpgsqlException exception)
         {
@@ -67,6 +67,13 @@ public sealed class NativeSiegeAlphaPayoutPlugIn : ICastleSiegeResultPersistence
                 .LogWarning(exception, "Alpha Siege settlement failed for {Realm}; the queued result will be retried.", binding.Realm);
         }
     }
+
+    /// <summary>Checks that distinct connections attest the same settlement database.</summary>
+    /// <param name="native">The native persistence identity.</param>
+    /// <param name="settlement">The payout connection identity.</param>
+    /// <returns>Whether both attest the same database.</returns>
+    internal static bool MatchesSettlementDatabase(string? native, string? settlement)
+        => !string.IsNullOrEmpty(native) && string.Equals(native, settlement, StringComparison.Ordinal);
 
     private static Binding? GetBinding(IGameContext gameContext)
     {
@@ -96,11 +103,19 @@ public sealed class NativeSiegeAlphaPayoutPlugIn : ICastleSiegeResultPersistence
         return new Binding(settings.ConnectionString, realm, nonce, Path.Combine(directory, $"{realm}-{nonce:N}"));
     }
 
-    private static async Task SettleAsync(Binding binding, SiegePayoutOutbox.PendingPayout payout)
+    private static async Task SettleAsync(IGameContext gameContext, Binding binding, SiegePayoutOutbox.PendingPayout payout)
     {
         await using var connection = new NpgsqlConnection(binding.Dsn);
         await connection.OpenAsync().ConfigureAwait(false);
         await using var command = connection.CreateCommand();
+        using var nativeContext = gameContext.PersistenceContextProvider.CreateNewPlayerContext(gameContext.Configuration);
+        var nativeDatabase = await nativeContext.GetMarketplaceSettlementDatabaseAsync().ConfigureAwait(false);
+        command.CommandText = "SELECT json_build_array(current_database(), inet_server_addr(), inet_server_port(), store_id)::text FROM aether_marketplace.native_delivery_store WHERE singleton";
+        if (!MatchesSettlementDatabase(nativeDatabase, await command.ExecuteScalarAsync().ConfigureAwait(false) as string))
+        {
+            throw new NpgsqlException("Native Siege and settlement database identities do not match.");
+        }
+
         command.CommandText = "SELECT aether_marketplace.settle_siege_alpha_c(@realm,@nonce,@cycle,@winner,false)";
         command.Parameters.AddWithValue("realm", binding.Realm);
         command.Parameters.AddWithValue("nonce", binding.Nonce);

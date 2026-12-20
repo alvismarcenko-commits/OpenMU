@@ -9,6 +9,14 @@ using System.IO;
 [TestFixture]
 public sealed class SiegePayoutOutboxTests
 {
+    [TestCase("origin", "evolution", false)]
+    [TestCase(null, null, false)]
+    [TestCase("origin", "origin", true)]
+    public void SettlementDatabaseIdentityMustMatch(string? native, string? settlement, bool expected)
+    {
+        Assert.That(NativeSiegeAlphaPayoutPlugIn.MatchesSettlementDatabase(native, settlement), Is.EqualTo(expected));
+    }
+
     [Test]
     public async Task ReopensPendingPayoutAfterSettlementFailureAsync()
     {

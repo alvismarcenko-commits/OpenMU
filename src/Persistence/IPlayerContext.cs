@@ -1,4 +1,4 @@
-﻿// <copyright file="IPlayerContext.cs" company="MUnique">
+// <copyright file="IPlayerContext.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -34,6 +34,10 @@ public interface IPlayerContext : IContext
     /// <returns>Whether atomic ownership receipts are supported in this native store.</returns>
     ValueTask<bool> VerifyMarketplaceDeliveryStoreAsync(Guid storeId, CancellationToken cancellationToken = default)
         => ValueTask.FromResult(false);
+
+    /// <summary>Reads the native PostgreSQL database identity for a Marketplace settlement.</summary>
+    /// <returns>The database identity, or null when the persistence provider cannot attest it.</returns>
+    ValueTask<string?> GetMarketplaceSettlementDatabaseAsync() => ValueTask.FromResult<string?>(null);
 
     /// <summary>
     /// Gets the letter body by the id of its header.

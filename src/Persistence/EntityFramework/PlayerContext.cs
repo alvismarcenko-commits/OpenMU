@@ -123,6 +123,15 @@ internal partial class PlayerContext : CachingEntityFrameworkContext, IPlayerCon
     }
 
     /// <inheritdoc />
+    public async ValueTask<string?> GetMarketplaceSettlementDatabaseAsync()
+    {
+        using var guard = await this.LockAsync(CancellationToken.None).ConfigureAwait(false);
+        return await this.Context.Database.SqlQueryRaw<string>(
+            """SELECT json_build_array(current_database(), inet_server_addr(), inet_server_port(), store_id)::text AS "Value" FROM aether_marketplace.native_delivery_store WHERE singleton""")
+            .SingleOrDefaultAsync().ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
     public async ValueTask<(Guid AccountId, string? CharacterName, string? PreviousUserId)?> TryLinkAccountAsync(
         string provider,
         string codeHash,
