@@ -82,10 +82,16 @@ public static class PlayerTestHelper
     /// Creates a character of a minimal character class on the map with the number 0, which is sufficient for test players.
     /// </summary>
     /// <param name="gameContext">The game context.</param>
+    /// <param name="persistentId">Optional identity of a corresponding character in the test store.</param>
     /// <returns>The character.</returns>
-    public static Character CreateCharacter(IGameContext gameContext)
+    public static Character CreateCharacter(IGameContext gameContext, Guid? persistentId = null)
     {
         var characterMock = new Mock<Character>();
+        if (persistentId is { } id)
+        {
+            characterMock.As<MUnique.OpenMU.Persistence.IIdentifiable>().SetupGet(character => character.Id).Returns(id);
+        }
+
         characterMock.SetupAllProperties();
         characterMock.Setup(c => c.LearnedSkills).Returns(new List<SkillEntry>());
         characterMock.Setup(c => c.Attributes).Returns(new List<StatAttribute>());
