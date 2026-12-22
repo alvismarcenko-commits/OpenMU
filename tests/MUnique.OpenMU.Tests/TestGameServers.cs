@@ -10,6 +10,7 @@ using MUnique.OpenMU.DataModel.Configuration.Items;
 using MUnique.OpenMU.GameLogic;
 using MUnique.OpenMU.GameServer;
 using MUnique.OpenMU.Interfaces;
+using MUnique.OpenMU.Persistence;
 using MUnique.OpenMU.Persistence.InMemory;
 using MUnique.OpenMU.PlugIns;
 using BasicModel = MUnique.OpenMU.Persistence.BasicModel;
@@ -27,17 +28,28 @@ internal static class TestGameServers
     /// <returns>The game server.</returns>
     public static GameServer Create(BasicModel.GameConfiguration gameConfiguration)
     {
-        return new GameServer(
+        return Create(
             new BasicModel.GameServerDefinition
             {
                 ServerID = 1,
                 GameConfiguration = gameConfiguration,
                 ServerConfiguration = new BasicModel.GameServerConfiguration(),
             },
+            new InMemoryPersistenceContextProvider());
+    }
+
+    /// <summary>Creates a GameServer without network listeners, backed by the supplied test persistence.</summary>
+    /// <param name="definition">The test server definition.</param>
+    /// <param name="persistenceProvider">The isolated persistence provider.</param>
+    /// <returns>The GameServer instance.</returns>
+    public static GameServer Create(BasicModel.GameServerDefinition definition, IPersistenceContextProvider persistenceProvider)
+    {
+        return new GameServer(
+            definition,
             new Mock<IGuildServer>().Object,
             new Mock<IEventPublisher>().Object,
             new Mock<ILoginServer>().Object,
-            new InMemoryPersistenceContextProvider(),
+            persistenceProvider,
             new Mock<IFriendServer>().Object,
             NullLoggerFactory.Instance,
             new PlugInManager([], NullLoggerFactory.Instance, null, null),

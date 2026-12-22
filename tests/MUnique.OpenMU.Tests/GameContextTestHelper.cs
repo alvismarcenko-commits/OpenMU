@@ -6,7 +6,6 @@ namespace MUnique.OpenMU.Tests;
 
 using Microsoft.Extensions.Logging.Abstractions;
 using MUnique.OpenMU.GameLogic;
-using MUnique.OpenMU.Persistence;
 using MUnique.OpenMU.Persistence.InMemory;
 using MUnique.OpenMU.PlugIns;
 
@@ -19,9 +18,8 @@ public static class GameContextTestHelper
     /// Creates a game context.
     /// </summary>
     /// <param name="additionalPlugInConfigurations">Additional plugin configurations which should be applied, e.g. to deactivate specific plugins.</param>
-    /// <param name="persistenceProvider">Optional persistence for players created in the synthetic world.</param>
     /// <returns>The game context with MuHelperFeaturePlugIn configured.</returns>
-    public static IGameContext CreateGameContext(IEnumerable<PlugInConfiguration>? additionalPlugInConfigurations = null, IPersistenceContextProvider? persistenceProvider = null)
+    public static IGameContext CreateGameContext(IEnumerable<PlugInConfiguration>? additionalPlugInConfigurations = null)
     {
         var contextProvider = new InMemoryPersistenceContextProvider();
         var context = contextProvider.CreateNewContext();
@@ -51,7 +49,7 @@ public static class GameContextTestHelper
         }
 
         var plugInManager = new PlugInManager(plugInConfigurations, new NullLoggerFactory(), null, null);
-        var gameContext = new GameContext(gameConfig, persistenceProvider ?? contextProvider, mapInitializer, new NullLoggerFactory(), plugInManager, NullDropGenerator.Instance, new ConfigurationChangeMediator());
+        var gameContext = new GameContext(gameConfig, contextProvider, mapInitializer, new NullLoggerFactory(), plugInManager, NullDropGenerator.Instance, new ConfigurationChangeMediator());
         mapInitializer.PlugInManager = gameContext.PlugInManager;
         mapInitializer.PathFinderPool = gameContext.PathFinderPool;
 

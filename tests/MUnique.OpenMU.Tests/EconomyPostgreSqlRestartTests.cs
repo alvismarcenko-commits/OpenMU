@@ -12,6 +12,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using MUnique.OpenMU.GameLogic;
 using MUnique.OpenMU.GameLogic.Views;
+using MUnique.OpenMU.GameServer;
 using MUnique.OpenMU.GameServer.MessageHandler.Duel;
 using MUnique.OpenMU.GameServer.MessageHandler.Messenger;
 using MUnique.OpenMU.Network.Packets.ClientToServer;
@@ -20,11 +21,13 @@ using MUnique.OpenMU.Persistence.EntityFramework;
 using MUnique.OpenMU.Persistence.EntityFramework.Model;
 using MUnique.OpenMU.PlugIns;
 using Npgsql;
+using BasicModel = MUnique.OpenMU.Persistence.BasicModel;
+using ServerState = MUnique.OpenMU.Interfaces.ServerState;
 using DuelConfiguration = MUnique.OpenMU.DataModel.Configuration.DuelConfiguration;
 using ExitGate = MUnique.OpenMU.DataModel.Configuration.ExitGate;
 using GameConfiguration = MUnique.OpenMU.DataModel.Configuration.GameConfiguration;
 
-/// <summary>Exercises the economy handlers and persisted balances across independent hosts and a PostgreSQL restart.</summary>
+/// <summary>Exercises paid operations across GameServer shutdown, a new GameServer host and a PostgreSQL restart.</summary>
 [TestFixture]
 [NonParallelizable]
 public class EconomyPostgreSqlRestartTests
@@ -62,7 +65,9 @@ public class EconomyPostgreSqlRestartTests
         Assert.That(Environment.ProcessId, Is.Not.EqualTo(witness.TestHostPid));
         await this.VerifyRowsAsync(witness).ConfigureAwait(false);
 
-        var context = this.CreateGameContext();
+        await using var server = this.CreateGameServer();
+        await StartServerAsync(server).ConfigureAwait(false);
+        var context = (GameServerContext)server.Context;
         using var sender = await this.EnterAsync(context, "LabWriter").ConfigureAwait(false);
         using var recipient = await this.EnterAsync(context, "LabReader").ConfigureAwait(false);
         await recipient.AddObserverAsync(sender).ConfigureAwait(false);
@@ -71,6 +76,7 @@ public class EconomyPostgreSqlRestartTests
         Assert.That(sender.DuelRoom, Is.Null);
         Assert.That(recipient.DuelRoom, Is.Null);
         Assert.That(context.DuelRoomManager.GetRoomByIndex(0), Is.Null);
+        await StopServerAsync(server).ConfigureAwait(false);
         await this.VerifyRowsAsync(witness).ConfigureAwait(false);
         TestContext.Progress.WriteLine($"Verify host {Environment.ProcessId}; PostgreSQL restart {bootTime:O}; both paid letters unchanged; balances 70/100 Zen; no outstanding Duel.");
     }
@@ -86,11 +92,13 @@ public class EconomyPostgreSqlRestartTests
             var character = PlayerTestHelper.CreateCharacter(context, stored.Id);
             character.Name = name;
             character.Inventory = stored.RawInventory;
+            await context.AddPlayerAsync(player).ConfigureAwait(false);
             await PlayerTestHelper.EnterWorldAsync(player, character).ConfigureAwait(false);
             return player;
         }
         catch
         {
+            await context.RemovePlayerAsync(player).ConfigureAwait(false);
             player.Dispose();
             throw;
         }
@@ -113,7 +121,7 @@ public class EconomyPostgreSqlRestartTests
 
     private EconomyAccountContext CreateContext() => new(this._connectionString);
 
-    private GameContext CreateGameContext()
+    private GameServer CreateGameServer()
     {
         var provider = new Mock<IPersistenceContextProvider>(MockBehavior.Strict);
         provider.Setup(p => p.CreateNewPlayerContext(It.IsAny<GameConfiguration>())).Returns(() =>
@@ -123,16 +131,43 @@ public class EconomyPostgreSqlRestartTests
             this._playerStores.Add(playerContext, store);
             return playerContext;
         });
-        var context = (GameContext)GameContextTestHelper.CreateGameContext(persistenceProvider: provider.Object);
-        context.Configuration.LetterSendPrice = LetterFee;
-        var arena = new Persistence.BasicModel.GameMapDefinition { Number = 1, IsActive = true, TerrainData = new byte[ushort.MaxValue + 3] };
-        context.Configuration.Maps.Add(arena);
+        var configuration = TestGameServers.CreateStartableConfiguration();
+        configuration.LetterSendPrice = LetterFee;
+        configuration.RecoveryInterval = int.MaxValue;
+        var home = new BasicModel.GameMapDefinition { Number = 0, IsActive = true, TerrainData = new byte[ushort.MaxValue + 3] };
+        var arena = new BasicModel.GameMapDefinition { Number = 1, IsActive = true, TerrainData = new byte[ushort.MaxValue + 3] };
+        configuration.Maps.Add(home);
+        configuration.Maps.Add(arena);
         var gate = new ExitGate { Map = arena, X1 = 10, X2 = 10, Y1 = 10, Y2 = 10 };
-        var duel = new Persistence.BasicModel.DuelConfiguration { EntranceFee = DuelFee, MaximumScore = 1 };
-        ((DuelConfiguration)duel).DuelAreas.Add(new Persistence.BasicModel.DuelArea { FirstPlayerGate = gate, SecondPlayerGate = gate });
-        context.Configuration.DuelConfiguration = duel;
-        context.DuelRoomManager = new DuelRoomManager(duel);
-        return context;
+        var duel = new BasicModel.DuelConfiguration { EntranceFee = DuelFee, MaximumScore = 1 };
+        ((DuelConfiguration)duel).DuelAreas.Add(new BasicModel.DuelArea { FirstPlayerGate = gate, SecondPlayerGate = gate });
+        configuration.DuelConfiguration = duel;
+        var serverConfiguration = new BasicModel.GameServerConfiguration { MaximumPlayers = 4 };
+        serverConfiguration.Maps.Add(home);
+        serverConfiguration.Maps.Add(arena);
+        return TestGameServers.Create(new BasicModel.GameServerDefinition
+        {
+            ServerID = 1,
+            GameConfiguration = configuration,
+            ServerConfiguration = serverConfiguration,
+        }, provider.Object);
+    }
+
+    private static async Task StartServerAsync(GameServer server)
+    {
+        await server.StartAsync().ConfigureAwait(false);
+        Assert.That(server.ServerState, Is.EqualTo(ServerState.Started));
+        Assert.That(server.CurrentConnections, Is.Zero);
+        TestContext.Progress.WriteLine($"GameServer lifecycle STARTED in host {Environment.ProcessId}; no client listeners configured.");
+    }
+
+    private static async Task StopServerAsync(GameServer server)
+    {
+        Assert.That(server.CurrentConnections, Is.EqualTo(2));
+        await server.ShutdownAsync().ConfigureAwait(false);
+        Assert.That(server.ServerState, Is.EqualTo(ServerState.Stopped));
+        Assert.That(server.CurrentConnections, Is.Zero);
+        TestContext.Progress.WriteLine($"GameServer lifecycle STOPPED in host {Environment.ProcessId}; both sessions closed.");
     }
 
     private async Task<(string Directory, DateTime PostmasterStarted)> GuardAsync()
@@ -197,7 +232,9 @@ public class EconomyPostgreSqlRestartTests
             await seed.SaveChangesAsync().ConfigureAwait(false);
         }
 
-        var context = this.CreateGameContext();
+        await using var server = this.CreateGameServer();
+        await StartServerAsync(server).ConfigureAwait(false);
+        var context = (GameServerContext)server.Context;
         var writer = await this.FindCharacterAsync("LabWriter").ConfigureAwait(false);
         var reader = await this.FindCharacterAsync("LabReader").ConfigureAwait(false);
         using var sender = await this.EnterAsync(context, writer.Name).ConfigureAwait(false);
@@ -232,8 +269,11 @@ public class EconomyPostgreSqlRestartTests
         await responseHandler.HandlePacketAsync(recipient, response).ConfigureAwait(false);
         Assert.That(context.DuelRoomManager.GetRoomByIndex(0), Is.SameAs(room));
         Assert.That((sender.Money, recipient.Money), Is.EqualTo((70, 100)));
-        Assert.That(await sender.SaveProgressAsync().ConfigureAwait(false), Is.True);
-        Assert.That(await recipient.SaveProgressAsync().ConfigureAwait(false), Is.True);
+        var beforeShutdownSender = await this.FindCharacterAsync(writer.Name).ConfigureAwait(false);
+        var beforeShutdownRecipient = await this.FindCharacterAsync(reader.Name).ConfigureAwait(false);
+        Assert.That((beforeShutdownSender.RawInventory.Money, beforeShutdownRecipient.RawInventory.Money), Is.EqualTo((120, 150)));
+        await room.DisposeAsync().ConfigureAwait(false);
+        await StopServerAsync(server).ConfigureAwait(false);
 
         var witness = new Witness(writer.Id, reader.Id, letters, bootTime, Environment.ProcessId);
         await this.VerifyRowsAsync(witness).ConfigureAwait(false);
